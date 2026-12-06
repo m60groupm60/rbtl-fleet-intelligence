@@ -891,36 +891,23 @@ export default function Dashboard({
             <h1>{pageTitles[tab]}</h1>
           </div>
 
-          <span className="role">
-            {manager ? "MANAGER" : "DRIVER"} ACCESS
-          </span>
+          <div className="header-actions">
+            {tab !== "concessions" && tab !== "import" && <div className="header-dates">
+              <label>{tab === "daily" || tab === "clearquote" || (manager && tab === "overview") ? "Report date" : "From"}
+                <input type="date" value={from} max={tab === "daily" || tab === "clearquote" || (manager && tab === "overview") ? undefined : to} onChange={e => {
+                  const date = e.target.value;
+                  if (!date) return;
+                  setFrom(date); setDailyDate(date); setCqDate(date);
+                  if (tab === "daily" || tab === "clearquote" || (manager && tab === "overview")) setTo(date);
+                }} />
+              </label>
+              {tab !== "daily" && tab !== "clearquote" && !(manager && tab === "overview") && <label>To<input type="date" value={to} min={from} onChange={e => {if(e.target.value) setTo(e.target.value);}} /></label>}
+            </div>}
+            <span className="role">{manager ? "MANAGER" : "DRIVER"} ACCESS</span>
+          </div>
         </header>
 
         {tab !== "concessions" && tab !== "clearquote" && !(manager && tab === "overview") && <section className="filters">
-          {tab !== "daily" && <><label>
-            From
-            <input
-              type="date"
-              value={from}
-              max={to}
-              onChange={(e) =>
-                setFrom(e.target.value)
-              }
-            />
-          </label>
-
-          <label>
-            To
-            <input
-              type="date"
-              value={to}
-              min={from}
-              onChange={(e) =>
-                setTo(e.target.value)
-              }
-            />
-          </label></>}
-
           <label>
             Vehicle
             <select
@@ -1026,16 +1013,16 @@ export default function Dashboard({
           }));
           const status = (ok: boolean, available: boolean) => <span className="pill" style={{background: !available ? "#e2e8f0" : ok ? "#dcfce7" : "#fee2e2", color: !available ? "#475569" : ok ? "#166534" : "#b91c1c"}}>{!available ? "Unknown" : ok ? "Completed" : "Outstanding"}</span>;
           const metrics = [
-            ["VANS ON ROAD", ready ? rows.length : "—", "#112a43"],
-            ["AMAZON DVIC COMPLETED", ready ? `${rows.filter(r => r.dvic).length} / ${rows.length}` : "—", "#112a43"],
-            ["CLEARQUOTE COMPLETED", cqMetricsReady ? `${cqDone} / ${cqRequired}` : "—", "#15803d"],
-            ["CLEARQUOTE OUTSTANDING", cqMetricsReady ? cqRequired-cqDone : "—", "#dc2626"],
-            ["NETRADYNE ALERTS", ready ? alertCount : "—", "#112a43"],
-            ["CLEARQUOTE COMPLIANCE", cqMetricsReady && cqRequired ? `${(100*cqDone/cqRequired).toFixed(2)}%` : "—", "#112a43"],
+            ["VANS ON ROAD", ready ? rows.length : "—", "#e6efff"],
+            ["AMAZON DVIC COMPLETED", ready ? `${rows.filter(r => r.dvic).length} / ${rows.length}` : "—", "#e6efff"],
+            ["CLEARQUOTE COMPLETED", cqMetricsReady ? `${cqDone} / ${cqRequired}` : "—", "#79e5b5"],
+            ["CLEARQUOTE OUTSTANDING", cqMetricsReady ? cqRequired-cqDone : "—", "#ff929e"],
+            ["NETRADYNE ALERTS", ready ? alertCount : "—", "#e6efff"],
+            ["CLEARQUOTE COMPLIANCE", cqMetricsReady && cqRequired ? `${(100*cqDone/cqRequired).toFixed(2)}%` : "—", "#e6efff"],
           ];
           return <>
             <section className="filters">
-              <label>Report date<input type="date" value={cqDate} onChange={e => { if(e.target.value){setCqDate(e.target.value);setFrom(e.target.value);setTo(e.target.value);} }} /></label>
+              
               <label>Vehicle<select value={vehicle} onChange={e => setVehicle(e.target.value)}><option value="">All vehicles</option>{registrations.map(r => <option key={r}>{r}</option>)}</select></label>
               <label>Driver<select value={driver} onChange={e => setDriver(e.target.value)}><option value="">All drivers</option>{driverOptions.map(n => <option key={n}>{n}</option>)}</select></label>
               <button className="refresh" onClick={() => {setCqRefresh(v => v+1);void load();}}>Refresh</button>
@@ -1055,10 +1042,7 @@ export default function Dashboard({
         {manager && tab === "clearquote" && (
           <>
             <section className="filters">
-              <label>Inspection date<input type="date" value={cqDate} onChange={e => {
-                if (!e.target.value) return;
-                setCqDate(e.target.value); setFrom(e.target.value); setTo(e.target.value);
-              }} /></label>
+              
               <label>Vehicle<select value={vehicle} onChange={e => setVehicle(e.target.value)}><option value="">All vehicles</option>{cqRegistrations.map(r => <option key={r}>{r}</option>)}</select></label>
               <label>Driver<select value={driver} onChange={e => setDriver(e.target.value)}><option value="">All drivers</option>{driverOptions.map(n => <option key={n}>{n}</option>)}</select></label>
               <label><input type="checkbox" checked={cqOutstanding} onChange={e => setCqOutstanding(e.target.checked)} /> Outstanding only</label>
@@ -1095,15 +1079,7 @@ export default function Dashboard({
               <span>{dailyRows.length} van / driver rows</span>
             </div>
             <div style={{ padding: "18px 22px", display: "flex", flexWrap: "wrap", gap: 18, alignItems: "end" }}>
-              <label>Report date
-                <input type="date" value={dailyDate} onChange={(e) => {
-                  const date = e.target.value;
-                  if (!date) return;
-                  setDailyDate(date);
-                  setFrom(date);
-                  setTo(date);
-                }} />
-              </label>
+              
               <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="checkbox" checked={hideZeroAlertDrivers}
                   onChange={(e) => setHideZeroAlertDrivers(e.target.checked)} />
@@ -1146,29 +1122,29 @@ export default function Dashboard({
                     <th key={key} onClick={() => changeDailySort(key)}
                       style={{ cursor: "pointer", position: "sticky", left: index === 0 ? 0 : index === 1 ? 115 : 255,
                         zIndex: 4, minWidth: index === 2 ? 220 : index === 1 ? 140 : 115,
-                        background: "#e9f0fa", whiteSpace: "nowrap" }}>
+                        background: "#243952", whiteSpace: "nowrap" }}>
                       {label} {dailySort === key ? (dailySortDesc ? "▼" : "▲") : ""}
                     </th>
                   ))}
                   {shownDailyTypes.map((type) => (
                     <th key={type} onClick={() => changeDailySort(type)}
-                      style={{ cursor: "pointer", whiteSpace: "nowrap", textAlign: "center", background: "#e9f0fa" }}>
+                      style={{ cursor: "pointer", whiteSpace: "nowrap", textAlign: "center", background: "#243952" }}>
                       {type} {dailySort === type ? (dailySortDesc ? "▼" : "▲") : ""}
                     </th>
                   ))}
                   <th onClick={() => changeDailySort("total")}
-                    style={{ cursor: "pointer", background: "#e9f0fa", textAlign: "center" }}>
+                    style={{ cursor: "pointer", background: "#243952", textAlign: "center" }}>
                     Selected alerts {dailySort === "total" ? (dailySortDesc ? "▼" : "▲") : ""}
                   </th>
                   <th onClick={() => changeDailySort("allTotal")}
-                    style={{ cursor: "pointer", background: "#e9f0fa", textAlign: "center" }}>
+                    style={{ cursor: "pointer", background: "#243952", textAlign: "center" }}>
                     All alerts {dailySort === "allTotal" ? (dailySortDesc ? "▼" : "▲") : ""}
                   </th>
                 </tr></thead>
                 <tbody>
                   {dailyRows.map((row) => {
                     const zero = dailyCount(row) === 0;
-                    const background = zero ? "#eaf8ee" : "#ffffff";
+                    const background = zero ? "#163a38" : "#17263a";
                     return (
                       <tr key={`${row.date}|${row.registration}|${row.driverName}`}
                         style={{ background }}>
@@ -1203,8 +1179,8 @@ export default function Dashboard({
                     );
                   })}
                   {dailyRows.length > 0 && (
-                    <tr style={{ background: "#e9f0fa", fontWeight: 700 }}>
-                      <td colSpan={3} style={{ position: "sticky", left: 0, background: "#e9f0fa", zIndex: 3 }}>TOTAL</td>
+                    <tr style={{ background: "#243952", fontWeight: 700 }}>
+                      <td colSpan={3} style={{ position: "sticky", left: 0, background: "#243952", zIndex: 3 }}>TOTAL</td>
                       {shownDailyTypes.map((type) => (
                         <td key={type} style={{ textAlign: "center" }}>{dailyColumnTotal(type)}</td>
                       ))}
@@ -1832,7 +1808,7 @@ function ConcessionsPanel() {
       <div style={{padding:16,display:"flex",gap:12,flexWrap:"wrap"}}><button className="refresh" onClick={()=>setGallery(false)}>Table</button><button className="refresh" onClick={()=>setGallery(true)}>Gallery</button><button className="refresh" onClick={()=>setBreakdown(v=>!v)}>Driver breakdown</button></div>
       <p className="muted" style={{padding:"0 22px"}}>Date filters use concession date (Sunday–Saturday). {rows.filter(r=>!dateOf(r)).length} records have no concession date and appear only in All imported records. Missing details are not inferred. Refreshes every 15 minutes while open.</p>
       {breakdown && <div className="table-wrap"><table><thead><tr><th>Driver</th><th>Concessions</th></tr></thead><tbody>{counts.map(x=><tr key={x.name}><td>{x.name}</td><td>{x.count}</td></tr>)}</tbody></table></div>}
-      {gallery ? <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:16,padding:20}}>{filtered.map(r=><article key={text(r.id)} style={{border:"1px solid #dce5ef",borderRadius:12,padding:14}}>{imageOf(r)?<button onClick={()=>setPhoto(imageOf(r))} style={{width:"100%"}}><img src={imageOf(r)} alt="Delivery evidence" style={{width:"100%",height:220,objectFit:"contain"}}/></button>:<div style={{height:160,display:"grid",placeItems:"center",background:"#edf2f7"}}>Photograph unavailable</div>}<h3>{text(r.driver_name)}</h3><p>{text(r.tracking_id)}</p><p>Delivered: {fmt(r.delivery_date || r.delivery_datetime_iso)}</p><p>Concession: {fmt(r.concession_date || r.concession_creationdatetime_iniso)}</p><p>Preference: {text(r.delivery_preference)||"—"}</p><p>Drop-off: {text(r.drop_off_method)||"—"}</p><p>GPS: {r.gps_distance_m!=null?`${text(r.gps_distance_m)} m`:"—"}</p><p>Type: {text(r.concession_type)||"—"}</p></article>)}</div>:<div className="table-wrap"><table><thead><tr>{["Driver","Tracking ID","Delivery date","Concession date","Type","Preference","Drop-off","GPS (m)","Strip-out"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.map(r=><tr key={text(r.id)}><td><b>{text(r.driver_name)}</b></td><td>{text(r.tracking_id)}</td><td>{fmt(r.delivery_date || r.delivery_datetime_iso)}</td><td>{fmt(r.concession_date || r.concession_creationdatetime_iniso)}</td><td>{text(r.concession_type)||"—"}</td><td>{text(r.delivery_preference)||"—"}</td><td>{text(r.drop_off_method)||"—"}</td><td>{r.gps_distance_m==null?"—":text(r.gps_distance_m)}</td><td>{r.confirmed_strip_out===true?"Confirmed":r.confirmed_strip_out===false?"Not confirmed":"Unknown"}</td></tr>)}</tbody></table></div>}
+      {gallery ? <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:16,padding:20}}>{filtered.map(r=><article key={text(r.id)} style={{border:"1px solid #40536b",borderRadius:12,padding:14}}>{imageOf(r)?<button onClick={()=>setPhoto(imageOf(r))} style={{width:"100%"}}><img src={imageOf(r)} alt="Delivery evidence" style={{width:"100%",height:220,objectFit:"contain"}}/></button>:<div style={{height:160,display:"grid",placeItems:"center",background:"#23354c"}}>Photograph unavailable</div>}<h3>{text(r.driver_name)}</h3><p>{text(r.tracking_id)}</p><p>Delivered: {fmt(r.delivery_date || r.delivery_datetime_iso)}</p><p>Concession: {fmt(r.concession_date || r.concession_creationdatetime_iniso)}</p><p>Preference: {text(r.delivery_preference)||"—"}</p><p>Drop-off: {text(r.drop_off_method)||"—"}</p><p>GPS: {r.gps_distance_m!=null?`${text(r.gps_distance_m)} m`:"—"}</p><p>Type: {text(r.concession_type)||"—"}</p></article>)}</div>:<div className="table-wrap"><table><thead><tr>{["Driver","Tracking ID","Delivery date","Concession date","Type","Preference","Drop-off","GPS (m)","Strip-out"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.map(r=><tr key={text(r.id)}><td><b>{text(r.driver_name)}</b></td><td>{text(r.tracking_id)}</td><td>{fmt(r.delivery_date || r.delivery_datetime_iso)}</td><td>{fmt(r.concession_date || r.concession_creationdatetime_iniso)}</td><td>{text(r.concession_type)||"—"}</td><td>{text(r.delivery_preference)||"—"}</td><td>{text(r.drop_off_method)||"—"}</td><td>{r.gps_distance_m==null?"—":text(r.gps_distance_m)}</td><td>{r.confirmed_strip_out===true?"Confirmed":r.confirmed_strip_out===false?"Not confirmed":"Unknown"}</td></tr>)}</tbody></table></div>}
       {loaded&&!filtered.length&&<p className="empty">No matching dated records.</p>}
     </section>
     {photo&&<div role="dialog" aria-modal="true" style={{position:"fixed",inset:0,zIndex:9999,background:"#000c",display:"grid",placeItems:"center"}}><button onClick={()=>setPhoto("")} style={{position:"absolute",top:20,right:20}}>Close</button><img src={photo} alt="Enlarged delivery evidence" style={{maxWidth:"90vw",maxHeight:"85vh"}}/></div>}
