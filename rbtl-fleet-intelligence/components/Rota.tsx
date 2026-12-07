@@ -1,13 +1,39 @@
 'use client';
 import {useEffect,useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
-export const londonToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export const londonToday=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k)?.value).join('-')};
 export function shiftDate(s:string,n:number){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+function sunday(s:string){return shiftDate(s,-new Date(s+'T12:00:00Z').getUTCDay())}
+function weekNumber(s:string){const y=new Date(shiftDate(s,3)+'T12:00:00Z').getUTCFullYear();const first=sunday(`${y}-01-04`);return 1+Math.round((Date.parse(s)-Date.parse(first))/604800000)}
 export default function Rota({db}:{db:SupabaseClient}){
- const [start,S]=useState(londonToday),[drivers,D]=useState<any[]>([]),[rows,R]=useState<any[]>([]),[error,E]=useState(''),[busy,B]=useState(false);
- const days=Array.from({length:30},(_,i)=>shiftDate(start,i));
- useEffect(()=>{let live=true;B(true);Promise.all([db.from('ops_drivers').select('*').eq('active',true).order('driver_name'),db.from('ops_rota').select('*').gte('rota_date',start).lte('rota_date',shiftDate(start,29)).range(0,9999)]).then(([a,b])=>{if(!live)return;E(a.error?.message||b.error?.message||'');D(a.data||[]);R(b.data||[]);B(false)});return()=>{live=false}},[db,start]);
+ const [start,S]=useState(()=>sunday(londonToday())),[drivers,D]=useState<any[]>([]),[rows,R]=useState<any[]>([]),[error,E]=useState(''),[busy,B]=useState(false),[search,Q]=useState('');
+ const days=Array.from({length:35},(_,i)=>shiftDate(start,i));
+ useEffect(()=>{let live=true;B(true);Promise.all([db.from('ops_drivers').select('*').eq('active',true).order('driver_name'),db.from('ops_rota').select('*').gte('rota_date',start).lte('rota_date',shiftDate(start,34)).range(0,9999)]).then(([a,b])=>{if(!live)return;E(a.error?.message||b.error?.message||'');D(a.data||[]);R(b.data||[]);B(false)});return()=>{live=false}},[db,start]);
  async function save(id:string,date:string,status:string){B(true);const {data,error}=await db.from('ops_rota').upsert({driver_id:id,rota_date:date,status},{onConflict:'driver_id,rota_date'}).select().single();if(error)E(error.message);else R(r=>[...r.filter(x=>x.driver_id!==id||x.rota_date!==date),data]);B(false)}
  const status=(id:string,date:string)=>rows.find(r=>r.driver_id===id&&r.rota_date===date)?.status||'OFF';
- return <section style={{padding:16,background:'#111a29',borderRadius:12,color:'#e2e8f0'}}><h2>Rolling 30-day rota</h2><button disabled={busy} onClick={()=>S(shiftDate(start,-30))}>Previous 30 days</button> <input disabled={busy} type="date" value={start} onChange={e=>e.target.value&&S(e.target.value)}/> <button disabled={busy} onClick={()=>S(londonToday())}>Today</button> <button disabled={busy} onClick={()=>S(shiftDate(start,30))}>Next 30 days</button><p>{error|| (busy?'Loading / saving…':'Changes save automatically')}</p><div style={{overflow:'auto',maxHeight:'75vh'}}><table style={{borderCollapse:'collapse',whiteSpace:'nowrap'}}><thead><tr><th style={{position:'sticky',left:0,top:0,background:'#182438',zIndex:3}}>Driver</th>{days.map(d=><th key={d} style={{position:'sticky',top:0,background:[0,6].includes(new Date(d+'T12:00Z').getUTCDay())?'#34445d':'#182438',padding:8}}>{new Date(d+'T12:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}</th>)}</tr></thead><tbody>{drivers.map(p=><tr key={p.id}><td style={{position:'sticky',left:0,background:'#182438',padding:8}}>{p.driver_name}</td>{days.map(d=><td key={d}><select disabled={busy} value={status(p.id,d)} style={{background:status(p.id,d)==='IN'?'#14532d':status(p.id,d)==='CX'?'#7f1d1d':'#263347',color:'white',padding:6}} onChange={e=>void save(p.id,d,e.target.value)}>{['IN','OFF','CX'].map(s=><option key={s}>{s}</option>)}</select></td>)}</tr>)}</tbody><tfoot><tr><th style={{position:'sticky',left:0,background:'#182438'}}>Capacity</th>{days.map(d=><th key={d}>{drivers.filter(p=>status(p.id,d)==='IN').length}</th>)}</tr></tfoot></table></div></section>
+ const visible=drivers.filter(p=>p.driver_name.toLowerCase().includes(search.toLowerCase()));
+ return <section className="compact-rota">
+ <style>{`
+ .compact-rota{background:#111c2c;border:1px solid #ffffff14;border-radius:14px;padding:14px;min-width:0;color:#e2e8f0}
+ .compact-rota .rota-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+ .compact-rota .rota-tools button,.compact-rota .rota-tools input{background:#1c2b40;border:1px solid #ffffff20;color:#e2e8f0;border-radius:7px;padding:7px 10px;font-size:12px;min-height:32px;width:auto}
+ .compact-rota .rota-scroll{overflow:auto;max-height:70vh;border:1px solid #ffffff12;border-radius:8px}
+ .compact-rota table{border-collapse:separate;border-spacing:0;width:max-content;min-width:0;table-layout:fixed;font-size:11px;white-space:nowrap}
+ .compact-rota th,.compact-rota td{padding:0!important;height:30px;border-bottom:1px solid #ffffff0d;border-right:1px solid #ffffff0d;text-align:center;min-width:46px;width:46px;max-width:46px;background:#111c2c}
+ .compact-rota thead th{position:sticky;top:0;z-index:3;background:#203047;height:44px;line-height:15px;letter-spacing:0;font-size:10px}
+ .compact-rota .driver-col{position:sticky;left:0;z-index:2;background:#19263a;text-align:left;padding:0 10px!important;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+ .compact-rota thead tr.week-groups th{top:0;height:27px;background:#30435d;max-width:none;width:auto;min-width:0;border-right:2px solid #64748b}
+ .compact-rota thead tr.day-head th{top:27px}
+ .compact-rota .week-start{border-left:2px solid #64748b!important}
+ .compact-rota thead .driver-col,.compact-rota tfoot .driver-col{z-index:5}
+ .compact-rota .weekend{background:#24364e}
+ .compact-rota select{appearance:none;text-align:center;cursor:pointer;border:0;border-radius:3px;width:38px;min-width:0;height:23px;min-height:0;padding:0!important;font-size:10px;font-weight:700;color:#cbd5e1;background:#263449;box-shadow:none}
+ .compact-rota select[data-status="IN"]{background:#174b38;color:#8de7b5}.compact-rota select[data-status="CX"]{background:#632b38;color:#ffb0b7}
+ .compact-rota tfoot th{position:sticky;bottom:0;background:#203047;z-index:3;color:#9fe5bf;font-weight:700}
+ .compact-rota tr:hover td{filter:brightness(1.08)}
+ `}</style>
+ <div className="rota-tools"><strong style={{marginRight:8}}>5-week rota</strong><button disabled={busy} onClick={()=>S(shiftDate(start,-7))}>‹</button><input aria-label="Start date" disabled={busy} type="date" value={start} onChange={e=>e.target.value&&S(sunday(e.target.value))}/><button disabled={busy} onClick={()=>S(sunday(londonToday()))}>Today</button><button disabled={busy} onClick={()=>S(shiftDate(start,7))}>›</button><input aria-label="Search drivers" placeholder="Search drivers…" value={search} onChange={e=>Q(e.target.value)}/><span style={{marginLeft:'auto',fontSize:11,color:error?'#fca5a5':'#94a3b8'}}>{error||(busy?'Loading / saving…':'Auto-save · '+drivers.length+' drivers')}</span></div>
+ <div className="rota-scroll"><table><thead><tr className="week-groups"><th className="driver-col">Week</th>{Array.from({length:5},(_,i)=>{const d=shiftDate(start,i*7);return <th key={d} colSpan={7}>Week {weekNumber(d)}</th>})}</tr><tr className="day-head"><th className="driver-col">Driver</th>{days.map(d=>{const date=new Date(d+'T12:00Z');return <th key={d} className={date.getUTCDay()===0?'weekend week-start':date.getUTCDay()===6?'weekend':''}><div>{date.toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'})}</div><div>{date.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</div></th>})}</tr></thead><tbody>{visible.map(p=><tr key={p.id}><td className="driver-col" title={p.driver_name}>{p.driver_name}</td>{days.map(d=><td key={d} className={new Date(d+'T12:00Z').getUTCDay()===0?'week-start':''}><select aria-label={p.driver_name+' '+d} disabled={busy} value={status(p.id,d)} data-status={status(p.id,d)} onChange={e=>void save(p.id,d,e.target.value)}>{['IN','OFF','CX'].map(s=><option key={s}>{s}</option>)}</select></td>)}</tr>)}</tbody><tfoot><tr><th className="driver-col">Daily capacity</th>{days.map(d=><th key={d} className={new Date(d+'T12:00Z').getUTCDay()===0?'week-start':''}>{drivers.filter(p=>status(p.id,d)==='IN').length}</th>)}</tr></tfoot></table></div>
+ <div style={{fontSize:11,color:'#94a3b8',marginTop:10}}>IN = Available · OFF = Unavailable · CX = Cancelled · Capacity includes all active drivers</div>
+ </section>
 }
