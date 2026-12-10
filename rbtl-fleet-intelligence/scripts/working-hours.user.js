@@ -1,0 +1,13 @@
+// ==UserScript==
+// @name RBTL Working Hours Sync
+// @match https://logistics.amazon.co.uk/scheduling/*
+// @grant GM_xmlhttpRequest
+// @grant GM_getValue
+// @grant GM_setValue
+// @grant GM_registerMenuCommand
+// @connect *
+// ==/UserScript==
+(()=>{'use strict';let busy=false;const area='cf4cfe64-b347-4e55-9b10-f1caf4159640';const day=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London'}).format(d);
+GM_registerMenuCommand('Configure HUB sync',()=>{const url=prompt('HTTPS HUB origin (no path)',GM_getValue('url',''));if(!url)return;const u=new URL(url);if(u.protocol!=='https:'||u.pathname!=='/')return alert('Use HTTPS origin only');const token=prompt('Working hours sync token');if(!token)return;GM_setValue('url',u.origin);GM_setValue('token',token);});
+async function sync(from,to){if(busy)return;const url=GM_getValue('url',''),token=GM_getValue('token','');if(!url||!token)return;busy=true;try{const q=new URLSearchParams({fromDate:from,toDate:to,serviceAreaId:area});const res=await fetch('/scheduling/home/api/v2/rosters?'+q,{credentials:'same-origin'});if(!res.ok)throw Error('Amazon '+res.status);const j=await res.json();if(!Array.isArray(j.data)||j.error)throw Error('Invalid roster');const rows=j.data.flatMap(d=>Object.entries(d.reservationsMap||{}).flatMap(([date,rs])=>rs.filter(r=>r.status==='ASSIGNED').map(r=>({driver_id:d.driverPersonId,driver_name:d.driverName,reservation_id:r.providerReservationId,work_date:date,scheduled_minutes:r.durationInMinutes,clock_in:r.clockInEpoch,clock_out:r.clockOutEpoch}))));if(!rows.length){console.info('Working hours: no assigned blocks');return;}await new Promise((resolve,reject)=>GM_xmlhttpRequest({method:'POST',url:url+'/api/working-hours',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},data:JSON.stringify(rows),onload:r=>r.status===200?resolve():reject(Error('HUB '+r.status)),onerror:reject,ontimeout:reject,timeout:60000}));console.info('Working hours synced',rows.length);}catch(e){console.error('Working hours sync',e);}finally{busy=false;}}
+function recent(){const now=new Date();const past=new Date(now.getTime()-6*86400000);void sync(day(past),day(now));}GM_registerMenuCommand('Sync recent 7 days',recent);GM_registerMenuCommand('Sync historical date range (max 7 days)',()=>{const from=prompt('Start YYYY-MM-DD'),to=prompt('End YYYY-MM-DD');if(!from||!to||!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||Date.parse(to)<Date.parse(from)||Date.parse(to)-Date.parse(from)>6*86400000)return alert('Enter valid range up to seven days');void sync(from,to);});recent();setInterval(recent,900000);})();
