@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import WorkingHours from "./WorkingHours";
 import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
 import DailyOperations from "./DailyOperations";
@@ -822,13 +823,14 @@ export default function Dashboard({
   const navigation = [
     ["overview", "Daily Overview"],
     ...(manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : []),
-    ...(manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : []),
+    ...(manager ? [["fleet", "Fleet Management"], ["working-hours", "Working Hours"], ["clearquote", "ClearQuote Inspections"]] : []),
     ["daily", "Netradyne Alerts"],
     ...(manager ? [["concessions", "Concessions"]] : []),
     ["assignments", "Driver Assignments"],
   ];
 
   const navIcons: Record<string, ReactNode> = {
+    "working-hours": <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
     fleet: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     rota: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2"/></>,
     operations: <><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h8"/></>,
@@ -1033,6 +1035,7 @@ export default function Dashboard({
           </button>
         </section>}
 
+        {manager && tab === "working-hours" && <WorkingHours />}
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
