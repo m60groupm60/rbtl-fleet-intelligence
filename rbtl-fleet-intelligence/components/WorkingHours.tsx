@@ -1,7 +1,12 @@
-
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import {
+  useEffect,
+  useState,
+  useMemo,
+  useCallback
+} from 'react';
+
 import { browserClient } from '@/lib/supabase';
 
 type Work = {
@@ -37,6 +42,19 @@ type Evidence = {
   route_codes: string[] | null;
 };
 
+type Delivery = {
+  driver_id: string;
+  work_date: string;
+  last_delivery: string | null;
+  route_codes: string[] | null;
+};
+
+type Suggestion = {
+  time: string;
+  source: 'Last delivery' | 'Last route event';
+  routes: string[];
+};
+
 const key = (r: Work | Amendment) =>
   JSON.stringify([
     r.driver_id,
@@ -44,7 +62,10 @@ const key = (r: Work | Amendment) =>
     r.reservation_id
   ]);
 
-const dayKey = (r: Work | Evidence) =>
+const dayKey = (r: {
+  driver_id: string;
+  work_date: string;
+}) =>
   JSON.stringify([r.driver_id, r.work_date]);
 
 const local = (s: string | null) =>
@@ -84,9 +105,7 @@ function utc(s: string) {
   );
 
   if (matches.length !== 1) {
-    throw Error(
-      'Invalid or ambiguous UK local time.'
-    );
+    throw Error('Invalid or ambiguous UK local time.');
   }
 
   return new Date(matches[0]).toISOString();
@@ -116,6 +135,7 @@ export default function WorkingHours() {
   const [rows, R] = useState<Work[]>([]);
   const [audit, A] = useState<Amendment[]>([]);
   const [evidence, EV] = useState<Evidence[]>([]);
+  const [deliveries, LD] = useState<Delivery[]>([]);
 
   const [month, M] = useState(today().slice(0, 7));
   const [day, Day] = useState(today());
@@ -201,7 +221,9 @@ export default function WorkingHours() {
           offset + 499
         );
 
-        if (error) throw error;
+        if (error) {
+          throw Error(`${table}: ${error.message}`);
+        }
 
         all.push(...(data || []));
 
@@ -213,16 +235,18 @@ export default function WorkingHours() {
 
     try {
 
-      const [r, a, f] = await Promise.all([
+      const [r, a, f, d] = await Promise.all([
         read('working_hours'),
         read('working_hours_amendments'),
-        read('working_hours_finish_evidence')
+        read('working_hours_finish_evidence'),
+        read('working_hours_last_delivery')
       ]);
 
       if (!cancelled()) {
         R(r);
         A(a);
         EV(f);
+        LD(d);
       }
 
     } catch (e: any) {
@@ -232,6 +256,7 @@ export default function WorkingHours() {
         R([]);
         A([]);
         EV([]);
+        LD([]);
       }
 
     } finally {
@@ -249,6 +274,7 @@ export default function WorkingHours() {
     R([]);
     A([]);
     EV([]);
+    LD([]);
 
     void load(() => cancelled);
 
@@ -321,6 +347,7 @@ export default function WorkingHours() {
     evidence.forEach(f => {
 
       if (!f.last_event) return;
+      if (!Number.isFinite(Date.parse(f.last_event))) return;
 
       const k = dayKey(f);
       const old = map.get(k);
@@ -339,23 +366,40 @@ export default function WorkingHours() {
 
   }, [evidence]);
 
-  function suggestion(r: Work) {
+  const lastDelivery = useMemo(() => {
 
-    // Never automatically amend today's work.
-    if (r.work_date >= today()) return undefined;
+    const map = new Map<string, Delivery>();
 
-    // Preserve Amazon clock-outs and manual amendments.
-    if (r.clock_out || !r.clock_in) return undefined;
-    if (latest.has(key(r))) return undefined;
+    deliveries.forEach(d => {
 
-    // Multiple work blocks require manual review.
-    if (blocks.get(dayKey(r)) !== 1) return undefined;
+      if (!d.last_delivery) return;
+      if (!Number.isFinite(Date.parse(d.last_delivery))) return;
 
-    const f = finishEvidence.get(dayKey(r));
+      const k = dayKey(d);
+      const old = map.get(k);
 
-    if (!f?.last_event) return undefined;
+      if (
+        !old ||
+        Date.parse(d.last_delivery) >
+        Date.parse(old.last_delivery || '')
+      ) {
+        map.set(k, d);
+      }
 
-    const finish = Date.parse(f.last_event);
+    });
+
+    return map;
+
+  }, [deliveries]);
+
+  function validEvidence(
+    r: Work,
+    stamp: string | null | undefined
+  ) {
+
+    if (!stamp || !r.clock_in) return false;
+
+    const finish = Date.parse(stamp);
     const begin = Date.parse(r.clock_in);
 
     if (
@@ -364,15 +408,52 @@ export default function WorkingHours() {
       finish <= begin ||
       finish > Date.now()
     ) {
-      return undefined;
+      return false;
     }
 
-    // Reject events outside the recorded UK work date.
-    if (local(f.last_event).slice(0, 10) !== r.work_date) {
-      return undefined;
+    return local(stamp).slice(0, 10) === r.work_date;
+  }
+
+  function suggestion(r: Work): Suggestion | undefined {
+
+    // Only use historical work dates.
+    if (r.work_date >= today()) return undefined;
+
+    // Never overwrite Amazon or verified amendments.
+    if (r.clock_out || !r.clock_in) return undefined;
+    if (latest.has(key(r))) return undefined;
+
+    // Multiple work blocks need manual review.
+    if (blocks.get(dayKey(r)) !== 1) return undefined;
+
+    const d = lastDelivery.get(dayKey(r));
+    const f = finishEvidence.get(dayKey(r));
+
+    // First preference: successful last delivery.
+    if (
+      d?.last_delivery &&
+      validEvidence(r, d.last_delivery)
+    ) {
+      return {
+        time: d.last_delivery,
+        source: 'Last delivery',
+        routes: d.route_codes || []
+      };
     }
 
-    return f;
+    // Fallback: last recorded route event.
+    if (
+      f?.last_event &&
+      validEvidence(r, f.last_event)
+    ) {
+      return {
+        time: f.last_event,
+        source: 'Last route event',
+        routes: f.route_codes || []
+      };
+    }
+
+    return undefined;
   }
 
   function status(r: Work) {
@@ -381,7 +462,9 @@ export default function WorkingHours() {
 
     if (r.clock_in && r.clock_out) return 'Complete';
 
-    if (suggestion(r)) return 'Auto amended';
+    const f = suggestion(r);
+
+    if (f) return f.source;
 
     if (r.work_date < today()) return 'Missing time';
 
@@ -400,7 +483,8 @@ export default function WorkingHours() {
     .filter(r =>
       !missing ||
       status(r) === 'Missing time' ||
-      status(r) === 'Auto amended'
+      status(r) === 'Last delivery' ||
+      status(r) === 'Last route event'
     )
     .sort((a, b) =>
       b.work_date.localeCompare(a.work_date) ||
@@ -409,15 +493,23 @@ export default function WorkingHours() {
 
   const stats = {
     total: filtered.length,
+
     complete: filtered.filter(
       r => status(r) === 'Complete'
     ).length,
-    automatic: filtered.filter(
-      r => status(r) === 'Auto amended'
+
+    delivery: filtered.filter(
+      r => status(r) === 'Last delivery'
     ).length,
+
+    event: filtered.filter(
+      r => status(r) === 'Last route event'
+    ).length,
+
     corrected: filtered.filter(
       r => status(r) === 'Corrected'
     ).length,
+
     missing: filtered.filter(
       r => status(r) === 'Missing time'
     ).length
@@ -437,7 +529,7 @@ export default function WorkingHours() {
     O(local(
       a?.corrected_out ||
       r.clock_out ||
-      f?.last_event ||
+      f?.time ||
       null
     ));
 
@@ -446,8 +538,10 @@ export default function WorkingHours() {
     N(
       a?.evidence ||
       (f
-        ? 'Amazon last route event. Routes: ' +
-          (f.route_codes || []).join(', ') +
+        ? `Amazon ${f.source.toLowerCase()}: ` +
+          timeUK(f.time, r.work_date) +
+          '. Routes: ' +
+          f.routes.join(', ') +
           '. Actual finish requires verification.'
         : '')
     );
@@ -506,7 +600,8 @@ export default function WorkingHours() {
 
   const colours: Record<string, string> = {
     'Complete': '#4ade80',
-    'Auto amended': '#fbbf24',
+    'Last delivery': '#fbbf24',
+    'Last route event': '#fbbf24',
     'Corrected': '#60a5fa',
     'Missing time': '#f87171',
     'In progress': '#38bdf8',
@@ -548,7 +643,7 @@ export default function WorkingHours() {
 
         .wh-stats {
           display: grid;
-          grid-template-columns: repeat(5,minmax(0,1fr));
+          grid-template-columns: repeat(6,minmax(0,1fr));
           gap: 12px;
           margin-bottom: 20px;
         }
@@ -672,6 +767,12 @@ export default function WorkingHours() {
 
         .wh-muted {
           color: #64748b;
+        }
+
+        .wh-route {
+          font-size: 10px;
+          color: #94a3b8;
+          margin-top: 4px;
         }
 
         .wh-overlay {
@@ -831,7 +932,22 @@ export default function WorkingHours() {
           padding: 10px;
         }
 
-        @media(max-width:850px) {
+        .wh-legend {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 18px;
+          font-size: 11px;
+          color: #94a3b8;
+          margin: 14px 0;
+        }
+
+        @media(max-width:1100px) {
+          .wh-stats {
+            grid-template-columns: repeat(3,1fr);
+          }
+        }
+
+        @media(max-width:700px) {
           .wh-stats {
             grid-template-columns: repeat(2,1fr);
           }
@@ -849,6 +965,7 @@ export default function WorkingHours() {
 
         <div>
           <h2>Working Hours</h2>
+
           <p className="wh-subtitle">
             UK local time · Elapsed hours before breaks
           </p>
@@ -869,13 +986,15 @@ export default function WorkingHours() {
         {[
           ['Work blocks', stats.total, '#e5edf8'],
           ['Complete', stats.complete, '#4ade80'],
-          ['Auto amended', stats.automatic, '#fbbf24'],
+          ['Last delivery', stats.delivery, '#fbbf24'],
+          ['Last route event', stats.event, '#fbbf24'],
           ['Corrected', stats.corrected, '#60a5fa'],
           ['Missing', stats.missing, '#f87171']
         ].map(([label, value, colour]) => (
 
           <div className="wh-stat" key={label}>
             <span>{label}</span>
+
             <strong style={{ color: colour as string }}>
               {value}
             </strong>
@@ -902,7 +1021,10 @@ export default function WorkingHours() {
             type="month"
             value={month}
             onChange={e => {
-              if (e.target.value) M(e.target.value);
+              if (e.target.value) {
+                M(e.target.value);
+                Day(e.target.value + '-01');
+              }
             }}
           />
 
@@ -929,18 +1051,43 @@ export default function WorkingHours() {
         />
 
         <label className="wh-confirm">
+
           <input
             type="checkbox"
             checked={missing}
             onChange={e => F(e.target.checked)}
           />
+
           Needs review only
+
         </label>
 
       </div>
 
+      <div className="wh-legend">
+
+        <span style={{ color: '#4ade80' }}>
+          ● Amazon complete
+        </span>
+
+        <span style={{ color: '#fbbf24' }}>
+          ● Estimated elapsed to recorded activity
+        </span>
+
+        <span style={{ color: '#60a5fa' }}>
+          ● Manually corrected
+        </span>
+
+        <span style={{ color: '#f87171' }}>
+          ● Missing time
+        </span>
+
+      </div>
+
       {err && (
-        <p role="alert" className="wh-error">{err}</p>
+        <p role="alert" className="wh-error">
+          {err}
+        </p>
       )}
 
       <div className="wh-table-wrap">
@@ -948,19 +1095,25 @@ export default function WorkingHours() {
         <table className="wh-table">
 
           <thead>
+
             <tr>
+
               {[
                 'Date',
                 'Driver',
                 'Amazon in',
                 'Amazon out',
+                'Last delivery',
+                'Last event',
                 'Amended in',
                 'Amended out',
                 'Elapsed',
                 'Status',
                 ''
               ].map(x => <th key={x}>{x}</th>)}
+
             </tr>
+
           </thead>
 
           <tbody>
@@ -969,6 +1122,9 @@ export default function WorkingHours() {
 
               const a = latest.get(key(r));
               const f = suggestion(r);
+              const d = lastDelivery.get(dayKey(r));
+              const event = finishEvidence.get(dayKey(r));
+
               const state = status(r);
               const colour = colours[state];
 
@@ -977,8 +1133,23 @@ export default function WorkingHours() {
               const o =
                 a?.corrected_out ||
                 r.clock_out ||
-                f?.last_event ||
+                f?.time ||
                 null;
+
+              const singleBlock =
+                blocks.get(dayKey(r)) === 1;
+
+              const deliveryTime =
+                singleBlock &&
+                validEvidence(r, d?.last_delivery)
+                  ? d?.last_delivery || null
+                  : null;
+
+              const eventTime =
+                singleBlock &&
+                validEvidence(r, event?.last_event)
+                  ? event?.last_event || null
+                  : null;
 
               const changed = a && (
                 a.original_in !== r.clock_in ||
@@ -987,7 +1158,17 @@ export default function WorkingHours() {
 
               return (
 
-                <tr key={key(r)}>
+                <tr
+                  key={key(r)}
+                  style={{
+                    background:
+                      state === 'Missing time'
+                        ? '#f8717108'
+                        : f
+                          ? '#fbbf2408'
+                          : undefined
+                  }}
+                >
 
                   <td>{dateUK(r.work_date)}</td>
 
@@ -995,41 +1176,81 @@ export default function WorkingHours() {
                     {r.driver_name}
                   </td>
 
-                  <td>{timeUK(r.clock_in, r.work_date)}</td>
+                  <td>
+                    {timeUK(r.clock_in, r.work_date)}
+                  </td>
 
-                  <td>{timeUK(r.clock_out, r.work_date)}</td>
-
-                  <td style={{
-                    color: a ? '#60a5fa' : '#64748b'
-                  }}>
-                    {a
-                      ? timeUK(a.corrected_in, r.work_date)
-                      : '—'}
+                  <td>
+                    {timeUK(r.clock_out, r.work_date)}
                   </td>
 
                   <td
                     style={{
-                      color: a
-                        ? '#60a5fa'
-                        : f
-                          ? '#fbbf24'
-                          : '#64748b',
+                      color: deliveryTime
+                        ? '#fbbf24'
+                        : '#64748b',
                       fontWeight: 600
                     }}
-                    title={f
-                      ? 'Estimated from last Amazon route event'
-                      : undefined}
+                    title="Last successful delivery, not a confirmed clock-out"
                   >
-                    {a || f
-                      ? timeUK(o, r.work_date)
-                      : '—'}
+
+                    {timeUK(deliveryTime, r.work_date)}
+
+                    {deliveryTime && d?.route_codes?.length ? (
+
+                      <div className="wh-route">
+                        {d.route_codes.join(', ')}
+                      </div>
+
+                    ) : null}
+
+                  </td>
+
+                  <td
+                    style={{
+                      color: eventTime
+                        ? '#94a3b8'
+                        : '#64748b'
+                    }}
+                    title="Last recorded Amazon route event"
+                  >
+                    {timeUK(eventTime, r.work_date)}
                   </td>
 
                   <td style={{
-                    color: f ? '#fbbf24' : 'inherit'
+                    color: a ? '#60a5fa' : '#64748b'
                   }}>
+
+                    {a
+                      ? timeUK(a.corrected_in, r.work_date)
+                      : '—'}
+
+                  </td>
+
+                  <td style={{
+                    color: a ? '#60a5fa' : '#64748b',
+                    fontWeight: 600
+                  }}>
+
+                    {a
+                      ? timeUK(a.corrected_out, r.work_date)
+                      : '—'}
+
+                  </td>
+
+                  <td
+                    style={{
+                      color: f ? '#fbbf24' : 'inherit',
+                      fontWeight: 600
+                    }}
+                    title={f
+                      ? `Elapsed to ${f.source.toLowerCase()}, not verified working hours`
+                      : 'Elapsed before breaks'}
+                  >
+
                     {f ? '~ ' : ''}
                     {duration(i, o)}
+
                   </td>
 
                   <td>
@@ -1041,14 +1262,26 @@ export default function WorkingHours() {
                         background: colour + '15'
                       }}
                       title={f
-                        ? 'Estimated finish — manager review required'
+                        ? 'Recorded activity — actual finish requires verification'
                         : state}
                     >
+
                       <span className="wh-status-dot" />
+
                       {state}
+
                     </span>
 
+                    {!singleBlock &&
+                      !r.clock_out &&
+                      !a && (
+                        <div className="wh-route">
+                          Multiple work blocks
+                        </div>
+                    )}
+
                     {changed && (
+
                       <div style={{
                         color: '#fbbf24',
                         fontSize: 10,
@@ -1056,17 +1289,20 @@ export default function WorkingHours() {
                       }}>
                         Amazon changed — review
                       </div>
+
                     )}
 
                   </td>
 
                   <td>
+
                     <button
                       className="wh-button wh-secondary"
                       onClick={() => open(r)}
                     >
                       {f ? 'Review' : 'Edit'}
                     </button>
+
                   </td>
 
                 </tr>
@@ -1078,18 +1314,22 @@ export default function WorkingHours() {
             {!visible.length && (
 
               <tr>
+
                 <td
-                  colSpan={9}
+                  colSpan={11}
                   style={{
                     textAlign: 'center',
                     padding: 40,
                     color: '#94a3b8'
                   }}
                 >
+
                   {loading
                     ? 'Loading working hours...'
                     : 'No matching working hours found.'}
+
                 </td>
+
               </tr>
 
             )}
@@ -1121,10 +1361,13 @@ export default function WorkingHours() {
             <div className="wh-modal-header">
 
               <div>
+
                 <h3>Amend working hours</h3>
+
                 <p className="wh-subtitle">
                   {edit.driver_name} · {dateUK(edit.work_date)}
                 </p>
+
               </div>
 
               <button
@@ -1143,17 +1386,23 @@ export default function WorkingHours() {
               <div className="wh-original">
 
                 <div>
+
                   <small>Amazon clock in</small>
+
                   <strong>
                     {timeUK(edit.clock_in, edit.work_date)}
                   </strong>
+
                 </div>
 
                 <div>
+
                   <small>Amazon clock out</small>
+
                   <strong>
                     {timeUK(edit.clock_out, edit.work_date)}
                   </strong>
+
                 </div>
 
               </div>
@@ -1162,25 +1411,49 @@ export default function WorkingHours() {
 
                 <div className="wh-evidence">
 
-                  <strong>Automatic finish suggestion</strong>
+                  <strong>
+                    {editingSuggestion.source} found
+                  </strong>
 
-                  <div>
-                    Last recorded event:{' '}
+                  <div style={{
+                    fontSize: 24,
+                    fontWeight: 700,
+                    margin: '8px 0'
+                  }}>
+
                     {timeUK(
-                      editingSuggestion.last_event,
+                      editingSuggestion.time,
                       edit.work_date
                     )}
+
                   </div>
 
                   <div>
+
                     Routes:{' '}
-                    {(editingSuggestion.route_codes || [])
-                      .join(', ')}
+
+                    {editingSuggestion.routes.join(', ')}
+
                   </div>
 
                   <div>
-                    This is an estimate, not a confirmed
-                    return-to-station or end-of-work time.
+
+                    Elapsed to recorded activity:{' '}
+
+                    {duration(
+                      edit.clock_in,
+                      editingSuggestion.time
+                    )}
+
+                  </div>
+
+                  <div style={{ marginTop: 8 }}>
+
+                    This is recorded route activity,
+                    not a confirmed return-to-station
+                    or end-of-work time. Verify the actual
+                    finish before saving an amendment.
+
                   </div>
 
                 </div>
@@ -1190,7 +1463,9 @@ export default function WorkingHours() {
               <div className="wh-form-grid">
 
                 <label className="wh-field">
+
                   <span>Verified start</span>
+
                   <input
                     type="datetime-local"
                     value={start}
@@ -1200,10 +1475,13 @@ export default function WorkingHours() {
                       Confirmed(false);
                     }}
                   />
+
                 </label>
 
                 <label className="wh-field">
+
                   <span>Verified finish</span>
+
                   <input
                     type="datetime-local"
                     value={end}
@@ -1213,6 +1491,7 @@ export default function WorkingHours() {
                       Confirmed(false);
                     }}
                   />
+
                 </label>
 
               </div>
@@ -1229,6 +1508,7 @@ export default function WorkingHours() {
                     Confirmed(false);
                   }}
                 >
+
                   {[
                     "Didn't clock out",
                     'Clocked out late',
@@ -1240,6 +1520,7 @@ export default function WorkingHours() {
                   ].map(x => (
                     <option key={x}>{x}</option>
                   ))}
+
                 </select>
 
               </label>
@@ -1276,19 +1557,25 @@ export default function WorkingHours() {
               </label>
 
               {modalError && (
+
                 <p role="alert" className="wh-error">
                   {modalError}
                 </p>
+
               )}
 
               <details className="wh-history">
 
                 <summary>
+
                   Amendment history ({
+
                     audit.filter(
                       a => key(a) === key(edit)
                     ).length
+
                   })
+
                 </summary>
 
                 {audit
@@ -1300,15 +1587,23 @@ export default function WorkingHours() {
                       key={a.id}
                       className="wh-history-item"
                     >
-                      <strong>{local(a.amended_at)}</strong>
+
+                      <strong>
+                        {local(a.amended_at)}
+                      </strong>
+
                       <div>{a.amended_by}</div>
+
                       <div>
                         {local(a.corrected_in)}
                         {' — '}
                         {local(a.corrected_out)}
                       </div>
+
                       <div>{a.reason}</div>
+
                       <div>{a.evidence}</div>
+
                     </div>
 
                   ))}
