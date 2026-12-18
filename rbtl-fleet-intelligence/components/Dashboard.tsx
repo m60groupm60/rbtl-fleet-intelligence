@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import WorkingHours from "./WorkingHours";
 import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
+import DriverManagement from "./DriverManagement";
 import DailyOperations from "./DailyOperations";
 import { browserClient } from "@/lib/supabase";
 import type { ChangeEvent, ReactNode } from "react";
@@ -819,17 +820,18 @@ export default function Dashboard({
   const cqMetricsReady = cqReady && !loading && !error && from === cqDate && to === cqDate;
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
-  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet";
+  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers";
   const navigation = [
     ["overview", "Daily Overview"],
     ...(manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : []),
-    ...(manager ? [["fleet", "Fleet Management"], ["working-hours", "Working Hours"], ["clearquote", "ClearQuote Inspections"]] : []),
+    ...(manager ? [["fleet", "Fleet Management"], ["drivers", "Drivers"], ["working-hours", "Working Hours"], ["clearquote", "ClearQuote Inspections"]] : []),
     ["daily", "Netradyne Alerts"],
     ...(manager ? [["concessions", "Concessions"]] : []),
     ["assignments", "Driver Assignments"],
   ];
 
   const navIcons: Record<string, ReactNode> = {
+    drivers: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>,
     "working-hours": <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
     fleet: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     rota: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2"/></>,
@@ -842,6 +844,7 @@ export default function Dashboard({
   };
 
   const pageTitles: Record<string, string> = {
+    drivers: "Driver Management",
     fleet: "Fleet Management",
     rota: "Rota",
     operations: "Daily Operations",
@@ -1038,6 +1041,7 @@ export default function Dashboard({
         {manager && tab === "working-hours" && <WorkingHours />}
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
+        {manager && tab === "drivers" && <DriverManagement db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
         {manager && tab === "concessions" && <ConcessionsPanel />}
 
