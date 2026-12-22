@@ -106,7 +106,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await db.from('availability_requests').update({ submitted_at: null }).eq('id', found.req.id);
       throw error;
     }
-    return NextResponse.json({ success: true, days: picked.size }, { headers: NO_STORE });
+
+    // Fill the rota from the answers: available -> IN, not available -> OFF. Cancelled (CX) days are never touched.
+    let rotaFilled = true;
+    try {
+      const { data: existing, error: rotaReadError } = await db
+        .from('ops_rota')
+        .select('rota_date,status')
+        .eq('driver_id', found.req.driver_id)
+        .gte('rota_date', all[0])
+        .lte('rota_date', all[all.length - 1]);
+      if (rotaReadError) throw rotaReadError;
+      const cancelled = new Set((existing || []).filter(r => r.status === 'CX').map(r => String(r.rota_date)));
+      const rotaRows = all.filter(d => !cancelled.has(d)).map(d => ({ driver_id: found.req.driver_id, rota_date: d, status: picked.has(d) ? 'IN' : 'OFF' }));
+      const { error: rotaError } = await db.from('ops_rota').upsert(rotaRows, { onConflict: 'driver_id,rota_date' });
+      if (rotaError) throw rotaError;
+    } catch (rotaProblem) {
+      rotaFilled = false;
+      console.error('Availability saved but rota update failed', rotaProblem);
+    }
+    return NextResponse.json({ success: true, days: picked.size, rotaFilled }, { headers: NO_STORE });
   } catch (e) {
     console.error('Availability POST failed', e);
     return bad('Something went wrong. Please try again.', 500);

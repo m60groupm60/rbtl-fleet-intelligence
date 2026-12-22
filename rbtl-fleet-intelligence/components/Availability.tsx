@@ -116,8 +116,21 @@ export default function Availability({ db }: { db: SupabaseClient }) {
       const now = new Date().toISOString();
       const { error: err } = await db.from('driver_availability').upsert(daysOf(month).map(day => ({ driver_id: String(editing.id), work_date: day, available: draft.has(day), updated_at: now, updated_by: 'manager' })), { onConflict: 'driver_id,work_date' });
       if (err) throw err;
+      // Update the rota for the days that changed (available -> IN, not available -> OFF). Cancelled (CX) days stay as they are.
+      const before = avail[String(editing.id)] || new Set<string>();
+      const changed = daysOf(month).filter(day => before.has(day) !== draft.has(day));
+      if (changed.length) {
+        const { data: ex, error: exErr } = await db.from('ops_rota').select('rota_date,status').eq('driver_id', String(editing.id)).in('rota_date', changed);
+        if (exErr) throw exErr;
+        const cx = new Set((ex || []).filter(r => r.status === 'CX').map(r => String(r.rota_date)));
+        const rows = changed.filter(day => !cx.has(day)).map(day => ({ driver_id: editing.id, rota_date: day, status: draft.has(day) ? 'IN' : 'OFF' }));
+        if (rows.length) {
+          const { error: rotaErr } = await db.from('ops_rota').upsert(rows, { onConflict: 'driver_id,rota_date' });
+          if (rotaErr) throw rotaErr;
+        }
+      }
       setEditing(null);
-      setMessage('Saved availability for ' + editing.driver_name + '.');
+      setMessage('Saved availability and updated the rota for ' + editing.driver_name + '.');
       await load();
     } catch (e) { setError(errText(e)); setBusy(false); }
   }
@@ -173,7 +186,7 @@ export default function Availability({ db }: { db: SupabaseClient }) {
           </table>
           {!visible.length && !busy && <p className="empty">No drivers.</p>}
         </div>
-        <p className="muted" style={{ padding: '0 16px 14px' }}>Requests are sent from the server by WhatsApp. Once a driver submits, only a manager can change their days (Edit days).</p>
+        <p className="muted" style={{ padding: '0 16px 14px' }}>Requests are sent from the server by WhatsApp. When a driver submits, the rota is filled in automatically (IN for days they can work, OFF for the rest; cancelled CX days are left alone). Once submitted, only a manager can change their days (Edit days).</p>
       </section>
 
       {settings && (
