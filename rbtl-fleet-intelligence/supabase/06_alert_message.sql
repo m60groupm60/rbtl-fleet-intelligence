@@ -6,19 +6,19 @@ create table if not exists public.alert_message (
 );
 insert into public.alert_message (alert_name, template) values
 ('Speeding Alert', '🚨**SPEEDING ALERT**🚨
-{driver} | {vehicle} | {alert}
+{driver} | {vehicle}
 Reduce your speed and adhere to the legal speed limit at all times.'),
 ('Traffic Light Violation', '🚦**TRAFFIC LIGHT VIOLATION**🚦
-{driver} | {vehicle} | {alert}
+{driver} | {vehicle}
 Ensure you comply with all traffic signals. Never proceed through a red light.'),
 ('Driver Distraction', '📱 **DRIVER DISTRACTION** 📱
-{driver} | {vehicle} | {alert}
+{driver} | {vehicle}
 Keep your eyes on the road and avoid all distractions whilst driving.'),
 ('Sign Violation', '🛑 **SIGN VIOLATION** 🛑
-{driver} | {vehicle} | {alert}
+{driver} | {vehicle}
 Ensure you observe and comply with all road signs, including coming to a complete stop at STOP signs.'),
 ('Following Distance', '🚗🚙 **FOLLOWING DISTANCE** 🚗🚙
-{driver} | {vehicle} | {alert}
+{driver} | {vehicle}
 Increase your following distance and maintain a safe gap from the vehicle ahead at all times.')
 on conflict (alert_name) do nothing;
 alter table public.alert_message enable row level security;
