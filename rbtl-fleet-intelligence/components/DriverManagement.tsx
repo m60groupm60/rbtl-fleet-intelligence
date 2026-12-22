@@ -13,7 +13,7 @@ function phone(raw:string) {
 }
 const valid=(n:string)=>/^\+[1-9]\d{7,14}$/.test(n)&&(!n.startsWith('+44')||/^\+447\d{9}$/.test(n));
 export default function DriverManagement({db}:{db:SupabaseClient}) {
- const [rows,R]=useState<Driver[]>([]),[search,Q]=useState(''),[filter,F]=useState('all'),[busy,B]=useState(false),[error,E]=useState(''),[message,M]=useState(''),[editing,I]=useState<string|null>(null),[form,S]=useState(blank),[bulk,U]=useState(false),[paste,P]=useState('');
+ const [rows,R]=useState<Driver[]>([]),[search,Q]=useState(''),[filter,F]=useState('active'),[busy,B]=useState(false),[error,E]=useState(''),[message,M]=useState(''),[editing,I]=useState<string|null>(null),[form,S]=useState(blank),[bulk,U]=useState(false),[paste,P]=useState('');
  async function load(){B(true);E('');try{const all:Driver[]=[];for(let offset=0;;offset+=500){const {data,error}=await db.from('ops_drivers').select('id,driver_name,email,transporter_id,mobile_number,notes,active').order('driver_name').order('id').range(offset,offset+499);if(error)throw error;all.push(...(data||[]));if(!data||data.length<500)break;}R(all);}catch(e){E(e instanceof Error?e.message:String((e as {message?:string})?.message||e));}finally{B(false);}}
  useEffect(()=>{void load();},[db]);
  const duplicate=(n:string,id:string)=>!!n&&rows.some(r=>r.id!==id&&phone(r.mobile_number||'')===n);
