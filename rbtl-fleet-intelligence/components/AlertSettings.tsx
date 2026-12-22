@@ -97,8 +97,8 @@ function RotaMessages({ db, setError, setMessage }: { db: SupabaseClient; setErr
         const text = draft[col] ?? '';
         const changed = text !== (saved[col] ?? '');
         return (
-          <section className="panel" key={col}>
-            <div className="panel-head"><h2>{title}</h2><span>{hint}</span></div>
+          <details className="panel as-item" key={col}>
+            <summary><b>{title}</b><span>{hint}</span></summary>
             <div className="as-body">
               <div className="as-chips">
                 {ROTA_PLACEHOLDERS.map(([ph, h]) => (
@@ -112,7 +112,7 @@ function RotaMessages({ db, setError, setMessage }: { db: SupabaseClient; setErr
                 <button disabled={busy || !changed} type="button" onClick={() => setDraft(d => ({ ...d, [col]: saved[col] ?? '' }))}>Undo changes</button>
               </div>
             </div>
-          </section>
+          </details>
         );
       })}
     </>
@@ -166,7 +166,7 @@ export default function AlertSettings({ db }: { db: SupabaseClient }) {
 
   return (
     <section className="as">
-      <style>{`.as{min-width:0}.as .as-group{margin:18px 4px 2px;font-size:15px}.as .as-body{padding:20px;display:grid;gap:14px}.as textarea{box-sizing:border-box;width:100%;min-height:120px;padding:12px;border:1px solid #64748b;border-radius:9px;background:transparent;color:inherit;font:inherit;resize:vertical}.as .as-chips{display:flex;gap:8px;flex-wrap:wrap}.as button{cursor:pointer;border:1px solid #64748b;border-radius:7px;padding:8px 12px;background:transparent;color:inherit;font-size:13px}.as button:disabled{opacity:.5;cursor:not-allowed}.as .as-primary{background:#2563eb;border-color:#2563eb;color:#fff}.as .as-preview{padding:14px;border:1px dashed #64748b;border-radius:9px;background:#0b141f;color:#e2e8f0}.as .as-tag{color:#53bdeb;font-weight:700}.as .as-warn{color:#d97706}.as small{opacity:.75}`}</style>
+      <style>{`.as{min-width:0}.as .as-grp{margin:12px 0 0}.as .as-grp>summary{cursor:pointer;font-weight:700;font-size:16px;padding:12px 16px;border-radius:10px;background:rgba(148,163,184,.14);list-style:none}.as .as-grp>summary::before,.as .as-item>summary::before{content:"▸";display:inline-block;width:18px}.as .as-grp[open]>summary::before,.as .as-item[open]>summary::before{content:"▾"}.as .as-grp>:not(summary){margin-top:10px}.as .as-item{margin-left:14px}.as .as-item>summary{cursor:pointer;padding:12px 16px;list-style:none;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.as .as-item>summary span{font-size:12px;opacity:.7}.as .as-empty{padding:4px 16px;opacity:.7}.as .as-body{padding:20px;display:grid;gap:14px}.as textarea{box-sizing:border-box;width:100%;min-height:120px;padding:12px;border:1px solid #64748b;border-radius:9px;background:transparent;color:inherit;font:inherit;resize:vertical}.as .as-chips{display:flex;gap:8px;flex-wrap:wrap}.as button{cursor:pointer;border:1px solid #64748b;border-radius:7px;padding:8px 12px;background:transparent;color:inherit;font-size:13px}.as button:disabled{opacity:.5;cursor:not-allowed}.as .as-primary{background:#2563eb;border-color:#2563eb;color:#fff}.as .as-preview{padding:14px;border:1px dashed #64748b;border-radius:9px;background:#0b141f;color:#e2e8f0}.as .as-tag{color:#53bdeb;font-weight:700}.as .as-warn{color:#d97706}.as small{opacity:.75}`}</style>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <section className="panel">
@@ -175,13 +175,14 @@ export default function AlertSettings({ db }: { db: SupabaseClient }) {
           <p>Each alert type has its own message in the WhatsApp group. Use **bold** for bold text and press Enter for a new line. Placeholders: {PLACEHOLDERS.map(([p]) => p).join(' ')}</p>
         </div>
       </section>
-      <h3 className="as-group">Netradyne</h3>
+      <details className="as-grp">
+        <summary>Netradyne</summary>
       {TYPES.map(({ name, emoji }) => {
         const text = draft[name] ?? '';
         const changed = text !== (saved[name] ?? '');
         return (
-          <section className="panel" key={name}>
-            <div className="panel-head"><h2>{emoji} {name}</h2></div>
+          <details className="panel as-item" key={name}>
+            <summary><b>{emoji} {name}</b></summary>
             <div className="as-body">
               <div className="as-chips">
                 {PLACEHOLDERS.map(([ph, hint]) => (
@@ -196,11 +197,18 @@ export default function AlertSettings({ db }: { db: SupabaseClient }) {
                 <button disabled={busy || !changed} type="button" onClick={() => setDraft(d => ({ ...d, [name]: saved[name] ?? '' }))}>Undo changes</button>
               </div>
             </div>
-          </section>
+          </details>
         );
       })}
-      <h3 className="as-group">Rota</h3>
-      <RotaMessages db={db} setError={setError} setMessage={setMessage} />
+      </details>
+      <details className="as-grp">
+        <summary>Rota</summary>
+        <RotaMessages db={db} setError={setError} setMessage={setMessage} />
+      </details>
+      <details className="as-grp">
+        <summary>ClearQuote</summary>
+        <p className="as-empty">Nothing here yet.</p>
+      </details>
     </section>
   );
 }
