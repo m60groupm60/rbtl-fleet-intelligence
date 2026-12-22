@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import WorkingHours from "./WorkingHours";
 import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
@@ -50,6 +50,8 @@ export default function Dashboard({
   const [tab, setTab] = useState("overview");
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+  const [alertSel, setAlertSel] = useState("");
+  const [alertOpen, setAlertOpen] = useState<Record<string, boolean>>({});
   useEffect(() => {
     try { setMenuCollapsed(localStorage.getItem("rbtl-menu-collapsed") === "true"); } catch {}
   }, []);
@@ -824,6 +826,11 @@ export default function Dashboard({
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
   const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings" || tab === "availability";
+  const ALERT_TREE: { key: string; label: string; icon: ReactNode; children: string[][] }[] = [
+    { key: "netradyne", label: "Netradyne", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></>, children: [["n:Speeding Alert", "Speeding Alert", "🚨"], ["n:Traffic Light Violation", "Traffic Light Violation", "🚦"], ["n:Sign Violation", "Sign Violation", "🛑"], ["n:Driver Distraction", "Driver Distraction", "📱"], ["n:Following Distance", "Following Distance", "🚗🚙"]] },
+    { key: "rota", label: "Rota", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, children: [["r:message_template", "Request Message", ""], ["r:reminder_template", "Reminder Message", ""]] },
+    { key: "clearquote", label: "ClearQuote", icon: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="m9 14 2 2 4-4"/></>, children: [] },
+  ];
   const navGroups: { key: string; label?: string; icon?: ReactNode; items: string[][] }[] = ([
     { key: "top", items: [["overview", "Daily Overview"]] },
     { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : [] },
@@ -876,6 +883,14 @@ export default function Dashboard({
         .shell.menu-collapsed .side-footer button { padding: 8px !important; }
         .shell.menu-collapsed .main { min-width: 0; }
         .nav-section { margin-bottom: 4px; }
+        .nav-tree { margin: 2px 0 8px 12px; display: grid; gap: 4px; }
+        .nav-sub { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #ffffff0d; border: 0; border-radius: 9px; color: #dbe6f5; font-size: 14px; padding: 11px 12px; text-align: left; }
+        .nav-sub:hover { background: #ffffff18; }
+        .nav-leaf { width: 100%; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; border-radius: 8px; color: #b6c9dc; font-size: 13px; padding: 9px 12px 9px 14px; text-align: left; margin-top: 2px; }
+        .nav-leaf:hover { background: #ffffff10; }
+        .nav-leaf.active { background: #ffffff1f; color: #fff; }
+        .nav-leaf-icon { width: 22px; text-align: center; }
+        .nav-leaf-empty { padding: 8px 14px 8px 46px; font-size: 12px; color: #8ea3bf; }
         .nav-group { width: 100%; display: flex; align-items: center; justify-content: space-between; background: transparent; border: 0; color: #8ea3bf; font-size: 11px; letter-spacing: .06em; padding: 14px 14px 8px; cursor: pointer; text-align: left; }
         .nav-group:hover { color: #c5d3e6; }
         .shell.menu-collapsed .nav-section + .nav-section { border-top: 1px solid #ffffff14; margin-top: 6px; padding-top: 6px; }
@@ -906,8 +921,8 @@ export default function Dashboard({
                 </button>
               )}
               {!closed && group.items.map(([id, label]) => (
+              <Fragment key={id}>
               <button
-                key={id}
                 title={label}
                 aria-label={label}
                 className={
@@ -933,7 +948,28 @@ export default function Dashboard({
                   {!menuCollapsed && label}
                 </span>
               </button>
-
+              {id === "alert-settings" && !menuCollapsed && (
+                <div className="nav-tree">
+                  {ALERT_TREE.map(g => (
+                    <div key={g.key}>
+                      <button type="button" className="nav-sub" aria-expanded={!!alertOpen[g.key]} onClick={() => setAlertOpen(o => ({ ...o, [g.key]: !o[g.key] }))}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{g.icon}</svg>
+                          {g.label}
+                        </span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={alertOpen[g.key] ? "m6 9 6 6 6-6" : "m9 6 6 6-6 6"} /></svg>
+                      </button>
+                      {alertOpen[g.key] && g.children.map(([cid, clabel, cicon]) => (
+                        <button key={cid} type="button" className={"nav-leaf " + (tab === "alert-settings" && alertSel === cid ? "active" : "")} onClick={() => { setAlertSel(cid); setTab("alert-settings"); }}>
+                          <span className="nav-leaf-icon">{cicon || "○"}</span>{clabel}
+                        </button>
+                      ))}
+                      {alertOpen[g.key] && !g.children.length && <div className="nav-leaf-empty">Nothing here yet</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              </Fragment>
               ))}
             </div>
           );
@@ -1070,7 +1106,7 @@ export default function Dashboard({
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "drivers" && <DriverManagement db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
-        {manager && tab === "alert-settings" && <AlertSettings db={db} />}
+        {manager && tab === "alert-settings" && <AlertSettings db={db} selected={alertSel} />}
         {manager && tab === "availability" && <Availability db={db} />}
         {manager && tab === "concessions" && <ConcessionsPanel />}
 
