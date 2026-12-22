@@ -6,6 +6,7 @@ import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
 import DriverManagement from "./DriverManagement";
 import DailyOperations from "./DailyOperations";
+import AlertSettings from "./AlertSettings";
 import { browserClient } from "@/lib/supabase";
 import type { ChangeEvent, ReactNode } from "react";
 
@@ -820,12 +821,13 @@ export default function Dashboard({
   const cqMetricsReady = cqReady && !loading && !error && from === cqDate && to === cqDate;
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
-  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers";
+  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings";
   const navigation = [
     ["overview", "Daily Overview"],
     ...(manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : []),
     ...(manager ? [["fleet", "Fleet Management"], ["drivers", "Drivers"], ["working-hours", "Working Hours"], ["clearquote", "ClearQuote Inspections"]] : []),
     ["daily", "Netradyne Alerts"],
+    ...(manager ? [["alert-settings", "WhatsApp Alerts"]] : []),
     ...(manager ? [["concessions", "Concessions"]] : []),
     ["assignments", "Driver Assignments"],
   ];
@@ -839,6 +841,7 @@ export default function Dashboard({
     overview: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
     clearquote: <><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></>,
     daily: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
+    "alert-settings": <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></>,
     concessions: <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v5M12 16h.01"/></>,
     assignments: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>,
   };
@@ -855,6 +858,7 @@ export default function Dashboard({
     alerts: "Netradyne alerts",
     daily: "Netradyne Alerts",
     concessions: "Concessions",
+    "alert-settings": "WhatsApp Alerts",
     assignments: "Driver assignments",
     import: "Import data",
   };
@@ -1043,6 +1047,7 @@ export default function Dashboard({
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "drivers" && <DriverManagement db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
+        {manager && tab === "alert-settings" && <AlertSettings db={db} />}
         {manager && tab === "concessions" && <ConcessionsPanel />}
 
         {manager && tab === "overview" && (() => {
