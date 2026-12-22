@@ -3,8 +3,8 @@ create table if not exists public.clearquote_alert_settings (
   id int primary key default 1 check (id = 1),
   enabled boolean not null default false,
   send_time text not null default '11:00',
-  message_template text not null default E'📋 *ClearQuote Daily Check – {date}*\n{done} of {total} vans checked.\n\nNot yet checked:\n{list}\n\nPlease complete your Daily Check now.',
-  line_template text not null default '🚐 {vehicle} – {driver}',
+  message_template text not null default E'⚠️ *OUTSTANDING CLEARQUOTE INSPECTIONS* ⚠️\n\nThe following drivers have outstanding ClearQuote inspections:\n\n{list}\n\nPlease complete your inspections immediately.\n\n🚐 *ClearQuote MUST be completed before EVERY route.*\n\nClearQuote is there to protect you from being held responsible for damage caused by another driver. Ensure all existing damage is photographed and reported before starting your route.',
+  line_template text not null default '❌ {driver} | {vehicle}',
   all_done_template text not null default E'✅ *ClearQuote Daily Check – {date}*\nAll {total} vans have completed their Daily Check.',
   last_sent_date date,
   updated_at timestamptz default now()
