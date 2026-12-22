@@ -139,7 +139,7 @@ export default function Availability({ db }: { db: SupabaseClient }) {
     if (!settings || busy) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      const { error: err } = await db.from('availability_settings').update({ ...settings, updated_at: new Date().toISOString() }).eq('id', 1);
+      const { error: err } = await db.from('availability_settings').update({ auto_send: settings.auto_send, send_day: settings.send_day, send_time: settings.send_time, updated_at: new Date().toISOString() }).eq('id', 1);
       if (err) throw err;
       setMessage('Settings saved.');
     } catch (e) { setError(errText(e)); }
@@ -203,7 +203,7 @@ export default function Availability({ db }: { db: SupabaseClient }) {
             </div>
             <label>Request message ({'{name} {month} {link}'})<textarea value={settings.message_template} onChange={e => setSettings({ ...settings, message_template: e.target.value })} /></label>
             <label>Reminder message<textarea value={settings.reminder_template} onChange={e => setSettings({ ...settings, reminder_template: e.target.value })} /></label>
-            <div><button className="av-primary" disabled={busy || !settings.message_template.includes('{link}') || !settings.reminder_template.includes('{link}')} onClick={() => void saveSettings()}>Save settings</button>{(!settings.message_template.includes('{link}') || !settings.reminder_template.includes('{link}')) && <small style={{ marginLeft: 10, color: '#d97706' }}>Both messages must include {'{link}'}.</small>}</div>
+            <div><button className="av-primary" disabled={busy} onClick={() => void saveSettings()}>Save settings</button><small style={{ marginLeft: 10 }}>Edit the request and reminder wording under Communications → Communication Alerts.</small></div>
           </div>
         </section>
       )}

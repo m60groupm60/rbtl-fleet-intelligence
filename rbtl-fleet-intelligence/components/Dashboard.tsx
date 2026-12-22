@@ -830,7 +830,7 @@ export default function Dashboard({
     { key: "fleet", label: "Fleet", icon: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>, items: manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : [] },
     { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: [...(manager ? [["drivers", "Drivers"], ["working-hours", "Working Hours"]] : []), ["assignments", "Driver Assignments"]] },
     { key: "safety", label: "Safety & Compliance", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></>, items: [["daily", "Netradyne Alerts"], ...(manager ? [["concessions", "Concessions"]] : [])] },
-    { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "WhatsApp Alerts"], ["availability", "Driver Availability"]] : [] },
+    { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "Communication Alerts"], ["availability", "Driver Availability"]] : [] },
   ]).filter(g => g.items.length);
 
   const navIcons: Record<string, ReactNode> = {
@@ -859,7 +859,7 @@ export default function Dashboard({
     alerts: "Netradyne alerts",
     daily: "Netradyne Alerts",
     concessions: "Concessions",
-    "alert-settings": "WhatsApp Alerts",
+    "alert-settings": "Communication Alerts",
     availability: "Driver Availability",
     assignments: "Driver assignments",
     import: "Import data",
