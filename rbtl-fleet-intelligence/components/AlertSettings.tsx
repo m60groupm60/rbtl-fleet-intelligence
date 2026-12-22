@@ -119,6 +119,94 @@ function RotaMessages({ db, only, setError, setMessage }: { db: SupabaseClient; 
   );
 }
 
+type CQ = { enabled: boolean; send_time: string; message_template: string; line_template: string; all_done_template: string };
+const CQ_FIELDS: { col: 'message_template' | 'line_template' | 'all_done_template'; title: string; hint: string; chips: [string, string][] }[] = [
+  { col: 'message_template', title: 'Message with vans outstanding', hint: 'Sent when some vans have not completed their Daily Check.', chips: [['{date}', 'Date'], ['{done}', 'Vans checked'], ['{total}', 'Vans assigned'], ['{outstanding}', 'Vans not checked'], ['{list}', 'The list of unchecked vans']] },
+  { col: 'line_template', title: 'Line for each unchecked van', hint: 'One line per van, filled into {list}. The driver is tagged.', chips: [['{vehicle}', 'Registration'], ['{driver}', 'Tags the driver']] },
+  { col: 'all_done_template', title: 'Message when every van is checked', hint: 'Sent instead when nothing is outstanding.', chips: [['{date}', 'Date'], ['{total}', 'Vans assigned']] },
+];
+const cqPreview = (t: string, kind: string, c: CQ) => {
+  const line = c.line_template.split('{vehicle}').join('KW26ABC').split('{driver}').join('@Driver Name');
+  const list = [line, line.split('KW26ABC').join('KN76VDM')].join('\n');
+  return t.split('\\n').join('\n').split('{date}').join('22/12/2026').split('{done}').join('16').split('{total}').join('18').split('{outstanding}').join('2').split('{list}').join(list).split('{vehicle}').join('KW26ABC').split('{driver}').join('@Driver Name') + (kind ? '' : '');
+};
+
+function ClearQuoteAlert({ db, setError, setMessage }: { db: SupabaseClient; setError: (s: string) => void; setMessage: (s: string) => void }) {
+  const [saved, setSaved] = useState<CQ | null>(null);
+  const [draft, setDraft] = useState<CQ | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const { data, error: err } = await db.from('clearquote_alert_settings').select('enabled,send_time,message_template,line_template,all_done_template').eq('id', 1).single();
+      if (err) throw err;
+      setSaved(data as CQ); setDraft(data as CQ);
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e) + ' (run supabase/08_clearquote_alert.sql in the Supabase SQL Editor first)');
+    }
+  }
+  useEffect(() => { void load(); }, [db]);
+
+  if (!draft || !saved) return null;
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+
+  async function save() {
+    if (busy || !draft) return;
+    setError(''); setMessage('');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.send_time)) { setError('Enter the time as HH:MM, for example 11:00.'); return; }
+    if (!draft.message_template.trim() || !draft.line_template.trim() || !draft.all_done_template.trim()) { setError('The messages cannot be empty.'); return; }
+    if (!draft.message_template.includes('{list}')) { setError('The outstanding message must include {list} so the unchecked vans are shown.'); return; }
+    setBusy(true);
+    try {
+      const { data, error: err } = await db.from('clearquote_alert_settings').update({ ...draft, updated_at: new Date().toISOString() }).eq('id', 1).select('id');
+      if (err) throw err;
+      if (!data?.length) throw new Error('Nothing was saved.');
+      setSaved(draft);
+      setMessage('ClearQuote alert saved.');
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head"><h2>📋 ClearQuote Daily Check alert</h2><span>Posted once a day to the WhatsApp group</span></div>
+        <div className="as-body">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={draft.enabled} onChange={e => { setDraft({ ...draft, enabled: e.target.checked }); setMessage(''); }} />
+            Send this alert every day
+          </label>
+          <label style={{ display: 'grid', gap: 6, maxWidth: 200 }}>Time (UK)
+            <input type="time" value={draft.send_time} onChange={e => setDraft({ ...draft, send_time: e.target.value || '11:00' })} />
+          </label>
+          <p>At this time the group gets how many assigned vans have completed their ClearQuote Daily Check, and the vans that have not, with each driver tagged. Use *single asterisks* for bold.</p>
+        </div>
+      </section>
+      {CQ_FIELDS.map(({ col, title, hint, chips }) => (
+        <section className="panel" key={col}>
+          <div className="panel-head"><h2>{title}</h2><span>{hint}</span></div>
+          <div className="as-body">
+            <div className="as-chips">
+              {chips.map(([ph, h]) => <button key={ph} type="button" title={h} onClick={() => setDraft({ ...draft, [col]: draft[col] + ph })}>{ph}</button>)}
+            </div>
+            <textarea value={draft[col]} aria-label={title} onChange={e => { setDraft({ ...draft, [col]: e.target.value }); setMessage(''); }} />
+            <div><small>Preview (example data)</small>
+              <div className="as-preview">{cqPreview(draft[col], '', draft).split('\n').map((line, li) => <div key={li}>{line.split(/(\*[^*]+\*)/).map((p, i) => p.length > 2 && p.startsWith('*') && p.endsWith('*') ? <b key={i}>{p.slice(1, -1)}</b> : p)}</div>)}</div>
+            </div>
+          </div>
+        </section>
+      ))}
+      <section className="panel"><div className="as-body"><div className="as-chips">
+        <button className="as-primary" disabled={busy || !changed} type="button" onClick={() => void save()}>Save</button>
+        <button disabled={busy || !changed} type="button" onClick={() => setDraft(saved)}>Undo changes</button>
+      </div></div></section>
+    </>
+  );
+}
+
 export default function AlertSettings({ db, selected }: { db: SupabaseClient; selected: string }) {
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -175,7 +263,7 @@ export default function AlertSettings({ db, selected }: { db: SupabaseClient; se
           <p>Each alert type has its own message in the WhatsApp group. Use **bold** for bold text and press Enter for a new line. Placeholders: {PLACEHOLDERS.map(([p]) => p).join(' ')}</p>
         </div>
       </section>}
-      {!selected && <section className="panel"><div className="panel-head"><h2>Communication Alerts</h2></div><div className="as-body"><p>Choose a message from the menu on the left: Netradyne alerts, or the Rota request and reminder messages.</p></div></section>}
+      {!selected && <section className="panel"><div className="panel-head"><h2>Communication Alerts</h2></div><div className="as-body"><p>Choose an alert from the menu on the left: Netradyne, Rota or ClearQuote.</p></div></section>}
       {TYPES.filter(t => selected === 'n:' + t.name).map(({ name, emoji }) => {
         const text = draft[name] ?? '';
         const changed = text !== (saved[name] ?? '');
@@ -199,6 +287,7 @@ export default function AlertSettings({ db, selected }: { db: SupabaseClient; se
           </section>
         );
       })}
+      {selected.startsWith('c:') && <ClearQuoteAlert db={db} setError={setError} setMessage={setMessage} />}
       {selected.startsWith('r:') && <RotaMessages db={db} only={selected.slice(2)} setError={setError} setMessage={setMessage} />}
     </section>
   );
