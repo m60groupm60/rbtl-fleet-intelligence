@@ -7,6 +7,7 @@ import Rota from "./Rota";
 import DriverManagement from "./DriverManagement";
 import DailyOperations from "./DailyOperations";
 import AlertSettings from "./AlertSettings";
+import Availability from "./Availability";
 import { browserClient } from "@/lib/supabase";
 import type { ChangeEvent, ReactNode } from "react";
 
@@ -822,14 +823,14 @@ export default function Dashboard({
   const cqMetricsReady = cqReady && !loading && !error && from === cqDate && to === cqDate;
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
-  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings";
+  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings" || tab === "availability";
   const navGroups: { key: string; label?: string; icon?: ReactNode; items: string[][] }[] = ([
     { key: "top", items: [["overview", "Daily Overview"]] },
     { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : [] },
     { key: "fleet", label: "Fleet", icon: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>, items: manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : [] },
     { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: [...(manager ? [["drivers", "Drivers"], ["working-hours", "Working Hours"]] : []), ["assignments", "Driver Assignments"]] },
     { key: "safety", label: "Safety & Compliance", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></>, items: [["daily", "Netradyne Alerts"], ...(manager ? [["concessions", "Concessions"]] : [])] },
-    { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "WhatsApp Alerts"]] : [] },
+    { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "WhatsApp Alerts"], ["availability", "Driver Availability"]] : [] },
   ]).filter(g => g.items.length);
 
   const navIcons: Record<string, ReactNode> = {
@@ -859,6 +860,7 @@ export default function Dashboard({
     daily: "Netradyne Alerts",
     concessions: "Concessions",
     "alert-settings": "WhatsApp Alerts",
+    availability: "Driver Availability",
     assignments: "Driver assignments",
     import: "Import data",
   };
@@ -1069,6 +1071,7 @@ export default function Dashboard({
         {manager && tab === "drivers" && <DriverManagement db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
         {manager && tab === "alert-settings" && <AlertSettings db={db} />}
+        {manager && tab === "availability" && <Availability db={db} />}
         {manager && tab === "concessions" && <ConcessionsPanel />}
 
         {manager && tab === "overview" && (() => {
