@@ -850,6 +850,7 @@ export default function Dashboard({
     clearquote: <><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></>,
     daily: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     "alert-settings": <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></>,
+    availability: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="m9 16 2 2 4-4"/></>,
     concessions: <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v5M12 16h.01"/></>,
     assignments: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>,
   };
@@ -922,7 +923,7 @@ export default function Dashboard({
               )}
               {!closed && group.items.map(([id, label]) => (
               <Fragment key={id}>
-              <button
+              {(id !== "alert-settings" || menuCollapsed) && <button
                 title={label}
                 aria-label={label}
                 className={
@@ -947,7 +948,7 @@ export default function Dashboard({
                   </svg>
                   {!menuCollapsed && label}
                 </span>
-              </button>
+              </button>}
               {id === "alert-settings" && !menuCollapsed && (
                 <div className="nav-tree">
                   {ALERT_TREE.map(g => (
