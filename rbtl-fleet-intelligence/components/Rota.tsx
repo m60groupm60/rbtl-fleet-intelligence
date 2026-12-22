@@ -1,7 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import Availability from './Availability';
 export const londonToday=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k)?.value).join('-')};
 export function shiftDate(s:string,n:number){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 function sunday(s:string){return shiftDate(s,-new Date(s+'T12:00:00Z').getUTCDay())}
@@ -13,7 +12,7 @@ export default function Rota({db}:{db:SupabaseClient}){
  async function save(id:string,date:string,status:string){B(true);const {data,error}=await db.from('ops_rota').upsert({driver_id:id,rota_date:date,status},{onConflict:'driver_id,rota_date'}).select().single();if(error)E(error.message);else R(r=>[...r.filter(x=>x.driver_id!==id||x.rota_date!==date),data]);B(false)}
  const status=(id:string,date:string)=>rows.find(r=>r.driver_id===id&&r.rota_date===date)?.status||'OFF';
  const visible=drivers.filter(p=>p.driver_name.toLowerCase().includes(search.toLowerCase()));
- return <><section className="compact-rota">
+ return <section className="compact-rota">
  <style>{`
  .compact-rota{background:#111c2c;border:1px solid #ffffff14;border-radius:14px;padding:14px;min-width:0;color:#e2e8f0}
  .compact-rota .rota-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -38,5 +37,4 @@ export default function Rota({db}:{db:SupabaseClient}){
  <div className="rota-scroll"><table><thead><tr className="week-groups"><th className="driver-col">Week</th>{Array.from({length:5},(_,i)=>{const d=shiftDate(start,i*7);return <th key={d} colSpan={7} className="week-start">Week {weekNumber(d)}</th>})}</tr><tr className="day-head"><th className="driver-col">Driver</th>{days.map(d=>{const date=new Date(d+'T12:00Z');return <th key={d} className={date.getUTCDay()===0?'weekend week-start':date.getUTCDay()===6?'weekend':''}><div>{date.toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'})}</div><div>{date.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</div></th>})}</tr></thead><tbody>{visible.map(p=><tr key={p.id}><td className="driver-col" title={p.driver_name}>{p.driver_name}</td>{days.map(d=><td key={d} title={av[String(p.id)+'|'+d]===undefined?undefined:av[String(p.id)+'|'+d]?'Said available':'Said not available'} className={(new Date(d+'T12:00Z').getUTCDay()===0?'week-start':'')+(av[String(p.id)+'|'+d]===undefined?'':av[String(p.id)+'|'+d]?' av-yes':' av-no')}><select aria-label={p.driver_name+' '+d} disabled={busy} value={status(p.id,d)} data-status={status(p.id,d)} onChange={e=>void save(p.id,d,e.target.value)}>{['IN','OFF','CX'].map(s=><option key={s}>{s}</option>)}</select></td>)}</tr>)}</tbody><tfoot><tr><th className="driver-col">Daily capacity</th>{days.map(d=><th key={d} className={new Date(d+'T12:00Z').getUTCDay()===0?'week-start':''}>{drivers.filter(p=>status(p.id,d)==='IN').length}</th>)}</tr></tfoot></table></div>
  <div style={{fontSize:11,color:'#94a3b8',marginTop:10}}>IN = Available · OFF = Unavailable · CX = Cancelled · Capacity includes all active drivers · Green line = driver said they can work · Red line = driver said they cannot</div>
  </section>
- <Availability db={db}/></>
 }
