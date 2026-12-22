@@ -48,6 +48,7 @@ export default function Dashboard({
 
   const [tab, setTab] = useState("overview");
   const [menuCollapsed, setMenuCollapsed] = useState(false);
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   useEffect(() => {
     try { setMenuCollapsed(localStorage.getItem("rbtl-menu-collapsed") === "true"); } catch {}
   }, []);
@@ -822,15 +823,14 @@ export default function Dashboard({
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
   const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings";
-  const navigation = [
-    ["overview", "Daily Overview"],
-    ...(manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : []),
-    ...(manager ? [["fleet", "Fleet Management"], ["drivers", "Drivers"], ["working-hours", "Working Hours"], ["clearquote", "ClearQuote Inspections"]] : []),
-    ["daily", "Netradyne Alerts"],
-    ...(manager ? [["alert-settings", "WhatsApp Alerts"]] : []),
-    ...(manager ? [["concessions", "Concessions"]] : []),
-    ["assignments", "Driver Assignments"],
-  ];
+  const navGroups: { key: string; label?: string; icon?: ReactNode; items: string[][] }[] = ([
+    { key: "top", items: [["overview", "Daily Overview"]] },
+    { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : [] },
+    { key: "fleet", label: "Fleet", icon: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>, items: manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : [] },
+    { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: [...(manager ? [["drivers", "Drivers"], ["working-hours", "Working Hours"]] : []), ["assignments", "Driver Assignments"]] },
+    { key: "safety", label: "Safety & Compliance", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></>, items: [["daily", "Netradyne Alerts"], ...(manager ? [["concessions", "Concessions"]] : [])] },
+    { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "WhatsApp Alerts"]] : [] },
+  ]).filter(g => g.items.length);
 
   const navIcons: Record<string, ReactNode> = {
     drivers: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>,
@@ -873,6 +873,10 @@ export default function Dashboard({
         .shell.menu-collapsed .side-footer { padding: 8px 0 !important; text-align: center; }
         .shell.menu-collapsed .side-footer button { padding: 8px !important; }
         .shell.menu-collapsed .main { min-width: 0; }
+        .nav-section { margin-bottom: 4px; }
+        .nav-group { width: 100%; display: flex; align-items: center; justify-content: space-between; background: transparent; border: 0; color: #8ea3bf; font-size: 11px; letter-spacing: .06em; padding: 14px 14px 8px; cursor: pointer; text-align: left; }
+        .nav-group:hover { color: #c5d3e6; }
+        .shell.menu-collapsed .nav-section + .nav-section { border-top: 1px solid #ffffff14; margin-top: 6px; padding-top: 6px; }
         .rbtl-menu-toggle { background: transparent; color: inherit; border: 1px solid #53647b; border-radius: 8px; padding: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
         @media (max-width: 700px) { .shell.menu-collapsed { grid-template-columns: 1fr !important; } .shell.menu-collapsed .sidebar { width: 100% !important; } }
       `}</style>
@@ -886,35 +890,52 @@ export default function Dashboard({
 
         
 
-        {navigation.map(([id, label]) => (
-          <button
-            key={id}
-            title={label}
-            aria-label={label}
-            className={
-              "nav " + (tab === id ? "active" : "")
-            }
-            onClick={() => {
-              if (id === "daily") {
-                setDailyDate(from);
-                setTo(from);
-              }
-              if (id === "clearquote" || (manager && id === "overview")) {
-                setCqDate(from || today());
-                setTo(from || today());
-                setFrom(from || today());
-              }
-              setTab(id);
-            }}
-          >
-            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-                {navIcons[id]}
-              </svg>
-              {!menuCollapsed && label}
-            </span>
-          </button>
-        ))}
+        {navGroups.map(group => {
+          const closed = !menuCollapsed && !!group.label && !!closedGroups[group.key];
+          return (
+            <div key={group.key} className="nav-section">
+              {group.label && !menuCollapsed && (
+                <button type="button" className="nav-group" aria-expanded={!closed} onClick={() => setClosedGroups(c => ({ ...c, [group.key]: !c[group.key] }))}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{group.icon}</svg>
+                    {group.label.toUpperCase()}
+                  </span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={closed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"} /></svg>
+                </button>
+              )}
+              {!closed && group.items.map(([id, label]) => (
+              <button
+                key={id}
+                title={label}
+                aria-label={label}
+                className={
+                  "nav " + (tab === id ? "active" : "")
+                }
+                onClick={() => {
+                  if (id === "daily") {
+                    setDailyDate(from);
+                    setTo(from);
+                  }
+                  if (id === "clearquote" || (manager && id === "overview")) {
+                    setCqDate(from || today());
+                    setTo(from || today());
+                    setFrom(from || today());
+                  }
+                  setTab(id);
+                }}
+              >
+                <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                    {navIcons[id]}
+                  </svg>
+                  {!menuCollapsed && label}
+                </span>
+              </button>
+
+              ))}
+            </div>
+          );
+        })}
 
         <div className="side-footer">
           {!menuCollapsed && <><div>{profile.full_name || "RBTL User"}</div><small>{manager ? "Manager" : "Driver"} account</small></>}
