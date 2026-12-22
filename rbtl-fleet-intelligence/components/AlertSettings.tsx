@@ -3,21 +3,23 @@ import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const DEFAULT_TEMPLATE = '{driver} | {vehicle} | {alert}';
-const SAMPLE = { vehicle: 'KW26ABC', alert: 'Speeding' };
+const SAMPLE = { vehicle: 'KW26ABC', alert: 'Speeding Alert', emoji: '🚨' };
 const PLACEHOLDERS: [string, string][] = [
+  ['{emoji}', 'Changes per alert type'],
   ['{driver}', 'Tags the driver'],
   ['{vehicle}', 'Registration'],
   ['{alert}', 'Alert type'],
 ];
 
 function Preview({ template }: { template: string }) {
-  const parts = template.split('\\n').join('\n').split(/(\{driver\}|\{vehicle\}|\{alert\})/);
+  const parts = template.split('\\n').join('\n').split(/(\{emoji\}|\{driver\}|\{vehicle\}|\{alert\})/);
   return (
     <div className="as-preview">
       {parts.map((p, i) =>
         p === '{driver}' ? <span key={i} className="as-tag">@Driver Name</span>
         : p === '{vehicle}' ? SAMPLE.vehicle
         : p === '{alert}' ? SAMPLE.alert
+        : p === '{emoji}' ? SAMPLE.emoji
         : p
       )}
     </div>
