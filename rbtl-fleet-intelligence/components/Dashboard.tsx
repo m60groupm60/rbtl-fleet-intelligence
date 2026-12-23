@@ -922,7 +922,7 @@ export default function Dashboard({
   const ALERT_TREE: { key: string; label: string; icon: ReactNode; children: string[][] }[] = [
     { key: "netradyne", label: "Netradyne", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></>, children: [["n:_switch", "Alerts On / Off", "⚙️"], ["n:Speeding Alert", "Speeding Alert", "🚨"], ["n:Traffic Light Violation", "Traffic Light Violation", "🚦"], ["n:Sign Violation", "Sign Violation", "🛑"], ["n:Driver Distraction", "Driver Distraction", "📱"], ["n:Following Distance", "Following Distance", "🚗🚙"]] },
     { key: "rota", label: "Rota", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, children: [["r:message_template", "Request Message", "📅"], ["r:reminder_template", "Reminder Message", "🔔"]] },
-    { key: "clearquote", label: "ClearQuote", icon: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="m9 14 2 2 4-4"/></>, children: [["c:daily", "Daily Check Alert", "📋"]] },
+    { key: "clearquote", label: "ClearQuote", icon: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="m9 14 2 2 4-4"/></>, children: [["c:daily", "Daily Check Alert", "📋"], ["c:complete", "All Vans Checked", "✅"]] },
   ];
   const navGroups: { key: string; label?: string; icon?: ReactNode; items: string[][] }[] = ([
     { key: "top", items: [["overview", "Daily Overview"]] },
