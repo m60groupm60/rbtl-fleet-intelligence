@@ -116,7 +116,8 @@ export default function Dashboard({
   const [inspections, setInspections] = useState<Row[]>([]);
   const [alerts, setAlerts] = useState<Row[]>([]);
   const [profiles, setProfiles] = useState<Row[]>([]);
-  const [overrides, setOverrides] = useState<Row[]>([]);
+  const [manualOverrides, setOverrides] = useState<Row[]>([]);
+  const [idRows, setIdRows] = useState<Row[]>([]);
   const [roster, setRoster] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -171,7 +172,7 @@ export default function Dashboard({
 
         manager
           ? db.from("driver_assignments")
-              .select("driver_name")
+              .select("driver_name,inspector_id")
               .not("driver_name", "is", null)
               .order("assignment_date", { ascending: false })
               .limit(5000)
@@ -206,6 +207,7 @@ export default function Dashboard({
       setAlerts(requests[3].data || []);
       setProfiles(requests[4].data || []);
       setOverrides(requests[5].data || []);
+      setIdRows(requests[6].data || []);
 
       setRoster(
         [
@@ -262,6 +264,57 @@ export default function Dashboard({
       "Unmapped"
     );
   };
+
+  // Who really drove a van: the person who did its DVIC pre-trip check, when their Amazon
+  // inspector ID is known from past assignments and differs from the assigned driver.
+  // A manual change (netradyne_driver_overrides) always wins.
+  const inspectorNames = useMemo(() => {
+    const counts = new Map<string, Map<string, number>>();
+    idRows.forEach((r) => {
+      const id = text(r.inspector_id).trim();
+      const name = text(r.driver_name).trim();
+      if (!id || !name || /^(unmapped|unassigned|unknown)$/i.test(name)) return;
+      const m = counts.get(id) || new Map<string, number>();
+      m.set(name, (m.get(name) || 0) + 1);
+      counts.set(id, m);
+    });
+    const out = new Map<string, string>();
+    counts.forEach((m, id) => {
+      out.set(id, [...m.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+    });
+    return out;
+  }, [idRows]);
+
+  const autoOverrides = useMemo(() => {
+    const manualKeys = new Set(
+      manualOverrides.map((o) => `${text(o.assignment_date)}|${regKey(o.registration)}`)
+    );
+    const byVan = new Map<string, Set<string>>();
+    inspections.forEach((i) => {
+      const id = text(i.inspector_id).trim();
+      const reg = regKey(i.registration);
+      const date = text(i.inspection_date);
+      if (!id || !reg || !date) return;
+      const key = `${date}|${reg}`;
+      byVan.set(key, (byVan.get(key) || new Set<string>()).add(id));
+    });
+    const out: Row[] = [];
+    byVan.forEach((ids, key) => {
+      if (manualKeys.has(key) || ids.size !== 1) return;
+      const name = inspectorNames.get([...ids][0]);
+      if (!name) return;
+      const [date, reg] = key.split("|");
+      const assigned = assignments
+        .filter((a) => text(a.assignment_date) === date && regKey(a.registration) === reg)
+        .map(assignmentName)
+        .filter((n) => n !== "Unmapped");
+      if (assigned.includes(name)) return;
+      out.push({ assignment_date: date, registration: reg, driver_name: name, auto: true, was: assigned.join(", ") || "—" });
+    });
+    return out.sort((a, b) => text(b.assignment_date).localeCompare(text(a.assignment_date)));
+  }, [inspections, assignments, manualOverrides, inspectorNames, profiles]);
+
+  const overrides = useMemo(() => [...manualOverrides, ...autoOverrides], [manualOverrides, autoOverrides]);
 
   const overrideName = (
     registration: string,
@@ -1579,7 +1632,40 @@ export default function Dashboard({
 
         {manager &&
           tab === "daily" &&
-          overrides.length > 0 && (
+          autoOverrides.length > 0 && (
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Driver swaps found from DVIC checks</h2>
+                <span>Automatic - used for alerts</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Registration</th>
+                      <th>Assigned</th>
+                      <th>Did the DVIC check (used)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {autoOverrides.map((o) => (
+                      <tr key={`${text(o.assignment_date)}|${text(o.registration)}`}>
+                        <td>{text(o.assignment_date)}</td>
+                        <td>{text(o.registration)}</td>
+                        <td>{text(o.was)}</td>
+                        <td>{text(o.driver_name)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+        {manager &&
+          tab === "daily" &&
+          manualOverrides.length > 0 && (
             <section className="panel">
               <div className="panel-head">
                 <h2>
@@ -1603,7 +1689,7 @@ export default function Dashboard({
                   </thead>
 
                   <tbody>
-                    {overrides.map((o) => (
+                    {manualOverrides.map((o) => (
                       <tr
                         key={text(o.id)}
                       >
