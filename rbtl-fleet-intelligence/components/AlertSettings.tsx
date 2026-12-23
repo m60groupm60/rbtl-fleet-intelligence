@@ -119,6 +119,58 @@ function RotaMessages({ db, only, setError, setMessage }: { db: SupabaseClient; 
   );
 }
 
+const ukTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never';
+
+function NetradyneSwitch({ db, setError, setMessage }: { db: SupabaseClient; setError: (s: string) => void; setMessage: (s: string) => void }) {
+  const [st, setSt] = useState<{ enabled: boolean; baseline_pending: boolean; last_sent_at: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const { data, error: err } = await db.from('netradyne_alert_settings').select('enabled,baseline_pending,last_sent_at').eq('id', 1).single();
+      if (err) throw err;
+      setSt(data as typeof st);
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e) + ' (run supabase/09_comm_switches.sql in the Supabase SQL Editor first)');
+    }
+  }
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 15000); return () => clearInterval(t); }, [db]);
+
+  async function toggle(next: boolean) {
+    if (busy || !st) return;
+    const ok = next
+      ? window.confirm('Turn Netradyne alerts ON?\n\nAlerts that are already waiting right now will be skipped. From then on, each new alert is posted to the WhatsApp group within about 5 minutes.')
+      : window.confirm('Turn Netradyne alerts OFF?\n\nNothing will be posted until you switch them back on. Alerts that happen while it is off are skipped.');
+    if (!ok) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error: err } = await db.from('netradyne_alert_settings').update({ enabled: next, baseline_pending: next, updated_at: new Date().toISOString() }).eq('id', 1);
+      if (err) throw err;
+      setSt({ ...st, enabled: next, baseline_pending: next });
+      setMessage(next ? 'Netradyne alerts are ON.' : 'Netradyne alerts are OFF.');
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!st) return null;
+  return (
+    <section className="panel">
+      <div className="panel-head"><h2>🚨 Netradyne alerts to WhatsApp</h2><span>{st.enabled ? 'ON' : 'OFF'}</span></div>
+      <div className="as-body">
+        <p>{st.enabled ? 'New Netradyne alerts are posted to the WhatsApp group within about 5 minutes.' : 'Nothing is being posted to the WhatsApp group.'}</p>
+        {st.enabled && st.baseline_pending && <small>Starting up: alerts already waiting are being skipped, then new ones will be posted.</small>}
+        <div className="as-chips">
+          <button className="as-primary" type="button" disabled={busy} onClick={() => void toggle(!st.enabled)}>{st.enabled ? 'Turn OFF' : 'Turn ON'}</button>
+        </div>
+        <small>Last alert posted: {ukTime(st.last_sent_at)}</small>
+      </div>
+    </section>
+  );
+}
+
 type CQ = { enabled: boolean; send_time: string; message_template: string; line_template: string; all_done_template: string };
 const CQ_FIELDS: { col: 'message_template' | 'line_template' | 'all_done_template'; title: string; hint: string; chips: [string, string][] }[] = [
   { col: 'message_template', title: 'Message with vans outstanding', hint: 'Sent when some vans have not completed their Daily Check.', chips: [['{date}', 'Date'], ['{done}', 'Vans checked'], ['{total}', 'Vans assigned'], ['{outstanding}', 'Vans not checked'], ['{list}', 'The list of unchecked vans']] },
@@ -132,6 +184,7 @@ const cqPreview = (t: string, kind: string, c: CQ) => {
 };
 
 function ClearQuoteAlert({ db, setError, setMessage }: { db: SupabaseClient; setError: (s: string) => void; setMessage: (s: string) => void }) {
+  const [status, setStatus] = useState<{ send_now_requested: boolean; last_sent_at: string | null; last_error: string | null }>({ send_now_requested: false, last_sent_at: null, last_error: null });
   const [saved, setSaved] = useState<CQ | null>(null);
   const [draft, setDraft] = useState<CQ | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,7 +198,27 @@ function ClearQuoteAlert({ db, setError, setMessage }: { db: SupabaseClient; set
       setError(String((e as { message?: string })?.message || e) + ' (run supabase/08_clearquote_alert.sql in the Supabase SQL Editor first)');
     }
   }
-  useEffect(() => { void load(); }, [db]);
+  async function loadStatus() {
+    const { data } = await db.from('clearquote_alert_settings').select('send_now_requested,last_sent_at,last_error').eq('id', 1).maybeSingle();
+    if (data) setStatus(data as typeof status);
+  }
+  useEffect(() => { void load(); void loadStatus(); const t = setInterval(() => void loadStatus(), 8000); return () => clearInterval(t); }, [db]);
+
+  async function sendNow() {
+    if (busy) return;
+    if (!window.confirm('Send the ClearQuote message to the WhatsApp group now?\n\nIt shows today\'s outstanding vans and tags their drivers. It goes out within about a minute.')) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error: err } = await db.from('clearquote_alert_settings').update({ send_now_requested: true, last_error: null, updated_at: new Date().toISOString() }).eq('id', 1);
+      if (err) throw err;
+      setStatus(x => ({ ...x, send_now_requested: true, last_error: null }));
+      setMessage('Queued. The message will be posted within about a minute.');
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!draft || !saved) return null;
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
@@ -177,11 +250,15 @@ function ClearQuoteAlert({ db, setError, setMessage }: { db: SupabaseClient; set
         <div className="as-body">
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input type="checkbox" checked={draft.enabled} onChange={e => { setDraft({ ...draft, enabled: e.target.checked }); setMessage(''); }} />
-            Send this alert every day
+            Send this alert automatically every day
           </label>
           <label style={{ display: 'grid', gap: 6, maxWidth: 200 }}>Time (UK)
             <input type="time" value={draft.send_time} onChange={e => setDraft({ ...draft, send_time: e.target.value || '11:00' })} />
           </label>
+          <div className="as-chips">
+            <button type="button" disabled={busy || status.send_now_requested} onClick={() => void sendNow()}>{status.send_now_requested ? 'Queued – sending…' : 'Send now'}</button>
+          </div>
+          <small>Last sent: {ukTime(status.last_sent_at)}{status.last_error ? ' · Last problem: ' + status.last_error : ''}</small>
           <p>At this time the group gets how many assigned vans have completed their ClearQuote Daily Check, and the vans that have not, with each driver tagged. Use *single asterisks* for bold.</p>
         </div>
       </section>
@@ -257,7 +334,7 @@ export default function AlertSettings({ db, selected }: { db: SupabaseClient; se
       <style>{`.as{min-width:0}.as .as-body{padding:20px;display:grid;gap:14px}.as textarea{box-sizing:border-box;width:100%;min-height:120px;padding:12px;border:1px solid #64748b;border-radius:9px;background:transparent;color:inherit;font:inherit;resize:vertical}.as .as-chips{display:flex;gap:8px;flex-wrap:wrap}.as button{cursor:pointer;border:1px solid #64748b;border-radius:7px;padding:8px 12px;background:transparent;color:inherit;font-size:13px}.as button:disabled{opacity:.5;cursor:not-allowed}.as .as-primary{background:#2563eb;border-color:#2563eb;color:#fff}.as .as-preview{padding:14px;border:1px dashed #64748b;border-radius:9px;background:#0b141f;color:#e2e8f0}.as .as-tag{color:#53bdeb;font-weight:700}.as .as-warn{color:#d97706}.as small{opacity:.75}`}</style>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-      {selected.startsWith('n:') && <section className="panel">
+      {selected.startsWith('n:') && selected !== 'n:_switch' && <section className="panel">
         <div className="panel-head"><h2>Netradyne alert message</h2><span>Sent to the WhatsApp group</span></div>
         <div className="as-body">
           <p>Each alert type has its own message in the WhatsApp group. Use **bold** for bold text and press Enter for a new line. Placeholders: {PLACEHOLDERS.map(([p]) => p).join(' ')}</p>
@@ -287,6 +364,7 @@ export default function AlertSettings({ db, selected }: { db: SupabaseClient; se
           </section>
         );
       })}
+      {selected === 'n:_switch' && <NetradyneSwitch db={db} setError={setError} setMessage={setMessage} />}
       {selected.startsWith('c:') && <ClearQuoteAlert db={db} setError={setError} setMessage={setMessage} />}
       {selected.startsWith('r:') && <RotaMessages db={db} only={selected.slice(2)} setError={setError} setMessage={setMessage} />}
     </section>
