@@ -1217,6 +1217,28 @@ export default function Dashboard({
             alerts: alerts.filter(a => text(a.alert_date) === cqDate && regKey(a.registration) === r.registration).reduce((sum,a) => sum + (Number(a.event_count) || 0), 0),
           }));
           const status = (ok: boolean, available: boolean) => <span className="pill" style={{background: !available ? "#e2e8f0" : ok ? "#dcfce7" : "#fee2e2", color: !available ? "#475569" : ok ? "#166534" : "#b91c1c"}}>{!available ? "Unknown" : ok ? "Completed" : "Outstanding"}</span>;
+          // Driver column: shows who really drove (manual choice, or the driver who did the DVIC check), and lets a manager pick one.
+          const driverCell = (r: any) => {
+            const ov = overrideName(r.registration, cqDate);
+            const auto = !!ov && !manualOverrides.some(o => regKey(o.registration) === r.registration && text(o.assignment_date) === cqDate);
+            const single = r.driver !== "—" && !String(r.driver).includes(", ") ? String(r.driver) : "";
+            const current = ov || single;
+            const options = current && !driverOptions.includes(current) ? [current, ...driverOptions] : driverOptions;
+            return (
+              <td>
+                <select
+                  value={current}
+                  disabled={!!savingKey}
+                  style={{ minWidth: "230px" }}
+                  onChange={e => void saveOverride(cqDate, r.registration, e.target.value)}
+                >
+                  <option value="">{current ? "Choose driver…" : r.driver === "—" ? "Assign driver…" : r.driver}</option>
+                  {options.map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                {auto && <small className="muted"> via DVIC check</small>}
+              </td>
+            );
+          };
           const metrics = [
             ["VANS ON ROAD", ready ? rows.length : "—", "#e6efff"],
             ["AMAZON DVIC COMPLETED", ready ? `${rows.filter(r => r.dvic).length} / ${rows.length}` : "—", "#e6efff"],
@@ -1237,7 +1259,7 @@ export default function Dashboard({
             <section className="panel">
               <div className="panel-head"><h2>Daily vehicle status</h2><span>{cqLastSync ? `ClearQuote record sync: ${new Date(cqLastSync).toLocaleString("en-GB",{timeZone:"Europe/London"})}` : "ClearQuote sync time unavailable"}</span></div>
               <div style={{padding:"12px 22px"}}><label><input type="checkbox" checked={overviewOutstanding} onChange={e => setOverviewOutstanding(e.target.checked)} /> Outstanding checks only</label><p className="muted">Vans on road uses recorded assignments, not live GPS. Outstanding means no matching completed record was returned. Alerts total includes matching unassigned alert records. Refreshes every 15 minutes while open.</p></div>
-              <div className="table-wrap"><table><thead><tr>{["Registration","Driver","Amazon DVIC","ClearQuote","Netradyne alerts"].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{ready && rows.filter(r => !overviewOutstanding || !r.dvic || (cqMetricsReady && !r.completed)).map(r => <tr key={r.registration}><td><b>{r.registration}</b></td><td>{r.driver}</td><td>{status(r.dvic,ready)}</td><td>{status(r.completed,cqMetricsReady)}</td><td>{r.alerts}</td></tr>)}</tbody></table></div>
+              <div className="table-wrap"><table><thead><tr>{["Registration","Driver","Amazon DVIC","ClearQuote","Netradyne alerts"].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{ready && rows.filter(r => !overviewOutstanding || !r.dvic || (cqMetricsReady && !r.completed)).map(r => <tr key={r.registration}><td><b>{r.registration}</b></td>{driverCell(r)}<td>{status(r.dvic,ready)}</td><td>{status(r.completed,cqMetricsReady)}</td><td>{r.alerts}</td></tr>)}</tbody></table></div>
               {!ready && <p className="empty">Waiting for fleet data.</p>}
               {ready && !rows.length && <p className="empty">No assigned vehicles match this selection.</p>}
             </section>
