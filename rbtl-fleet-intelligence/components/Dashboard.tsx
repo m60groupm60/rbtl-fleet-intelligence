@@ -285,34 +285,53 @@ export default function Dashboard({
     return out;
   }, [idRows]);
 
-  const autoOverrides = useMemo(() => {
-    const manualKeys = new Set(
-      manualOverrides.map((o) => `${text(o.assignment_date)}|${regKey(o.registration)}`)
-    );
-    const byVan = new Map<string, Set<string>>();
+  // When a van has several checks the latest one wins (an earlier check can be a device still signed in as someone else).
+  const checkTime = (i: Row): number => {
+    const a = Date.parse(text(i.source_timestamp));
+    if (!Number.isNaN(a)) return a;
+    const b = Date.parse(`${text(i.inspection_date)}T${text(i.inspection_time).slice(0, 8)}`);
+    if (!Number.isNaN(b)) return b;
+    const c = Date.parse(text(i.created_at));
+    return Number.isNaN(c) ? 0 : c;
+  };
+
+  const latestCheckByVan = useMemo(() => {
+    const out = new Map<string, Row>();
     inspections.forEach((i) => {
       const id = text(i.inspector_id).trim();
       const reg = regKey(i.registration);
       const date = text(i.inspection_date);
       if (!id || !reg || !date) return;
       const key = `${date}|${reg}`;
-      byVan.set(key, (byVan.get(key) || new Set<string>()).add(id));
+      const prev = out.get(key);
+      if (!prev || checkTime(i) >= checkTime(prev)) out.set(key, i);
     });
+    return out;
+  }, [inspections]);
+
+  const autoOverrides = useMemo(() => {
+    const manualKeys = new Set(
+      manualOverrides.map((o) => `${text(o.assignment_date)}|${regKey(o.registration)}`)
+    );
     const out: Row[] = [];
-    byVan.forEach((ids, key) => {
-      if (manualKeys.has(key) || ids.size !== 1) return;
-      const name = inspectorNames.get([...ids][0]);
+    latestCheckByVan.forEach((check, key) => {
+      if (manualKeys.has(key)) return;
+      const name = inspectorNames.get(text(check.inspector_id).trim());
       if (!name) return;
       const [date, reg] = key.split("|");
-      const assigned = assignments
-        .filter((a) => text(a.assignment_date) === date && regKey(a.registration) === reg)
-        .map(assignmentName)
-        .filter((n) => n !== "Unmapped");
-      if (assigned.includes(name)) return;
+      const assigned = [
+        ...new Set(
+          assignments
+            .filter((a) => text(a.assignment_date) === date && regKey(a.registration) === reg)
+            .map(assignmentName)
+            .filter((n) => n !== "Unmapped")
+        ),
+      ];
+      if (assigned.length === 1 && assigned[0] === name) return;
       out.push({ assignment_date: date, registration: reg, driver_name: name, auto: true, was: assigned.join(", ") || "—" });
     });
     return out.sort((a, b) => text(b.assignment_date).localeCompare(text(a.assignment_date)));
-  }, [inspections, assignments, manualOverrides, inspectorNames, profiles]);
+  }, [latestCheckByVan, assignments, manualOverrides, inspectorNames, profiles]);
 
   const overrides = useMemo(() => [...manualOverrides, ...autoOverrides], [manualOverrides, autoOverrides]);
 
@@ -321,19 +340,10 @@ export default function Dashboard({
     const manualKeys = new Set(
       manualOverrides.map((o) => `${text(o.assignment_date)}|${regKey(o.registration)}`)
     );
-    const byVan = new Map<string, Set<string>>();
-    inspections.forEach((i) => {
-      const id = text(i.inspector_id).trim();
-      const reg = regKey(i.registration);
-      const date = text(i.inspection_date);
-      if (!id || !reg || !date) return;
-      const key = `${date}|${reg}`;
-      byVan.set(key, (byVan.get(key) || new Set<string>()).add(id));
-    });
     const out: Row[] = [];
-    byVan.forEach((ids, key) => {
-      if (manualKeys.has(key) || ids.size !== 1) return;
-      const id = [...ids][0];
+    latestCheckByVan.forEach((check, key) => {
+      if (manualKeys.has(key)) return;
+      const id = text(check.inspector_id).trim();
       if (inspectorNames.has(id)) return; // known driver - handled automatically
       const [date, reg] = key.split("|");
       const rows = assignments.filter(
@@ -344,7 +354,7 @@ export default function Dashboard({
       out.push({ assignment_date: date, registration: reg, inspector_id: id, was: assigned.join(", ") || "—" });
     });
     return out.sort((a, b) => text(b.assignment_date).localeCompare(text(a.assignment_date)));
-  }, [inspections, assignments, manualOverrides, inspectorNames, profiles]);
+  }, [latestCheckByVan, assignments, manualOverrides, inspectorNames, profiles]);
 
   const overrideName = (
     registration: string,
