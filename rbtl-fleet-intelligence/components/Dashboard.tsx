@@ -885,15 +885,16 @@ export default function Dashboard({
         .shell.menu-collapsed .main { min-width: 0; }
         .nav-section { margin-bottom: 4px; }
         .nav-tree { margin: 2px 0 8px 12px; display: grid; gap: 4px; }
-        .nav-sub { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #ffffff0d; border: 0; border-radius: 9px; color: #dbe6f5; font-size: 14px; padding: 11px 12px; text-align: left; }
+        .nav-sub { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #ffffff0d; border: 0; border-radius: 9px; color: #dbe6f5; font-size: 13px; padding: 10px 12px; text-align: left; }
         .nav-sub:hover { background: #ffffff18; }
-        .nav-leaf { width: 100%; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; border-radius: 8px; color: #b6c9dc; font-size: 13px; padding: 9px 12px 9px 14px; text-align: left; margin-top: 2px; }
+        .nav-leaf { width: 100%; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; border-radius: 8px; color: #b6c9dc; font-size: 12px; padding: 8px 12px 8px 14px; text-align: left; margin-top: 2px; }
         .nav-leaf:hover { background: #ffffff10; }
         .nav-leaf.active { background: #ffffff1f; color: #fff; }
         .nav-leaf-icon { width: 22px; text-align: center; }
         .nav-leaf-empty { padding: 8px 14px 8px 46px; font-size: 12px; color: #8ea3bf; }
-        .nav-group { width: 100%; display: flex; align-items: center; justify-content: space-between; background: transparent; border: 0; color: #8ea3bf; font-size: 11px; letter-spacing: .06em; padding: 14px 14px 8px; cursor: pointer; text-align: left; }
-        .nav-group:hover { color: #c5d3e6; }
+        .nav-group { width: 100%; display: flex; align-items: center; justify-content: space-between; background: transparent; border: 0; color: #c5d3e6; font-size: 15px; font-weight: 700; letter-spacing: .05em; padding: 16px 14px 8px; cursor: pointer; text-align: left; }
+        .nav-group:hover { color: #fff; }
+        .nav-section .nav.nav-item { font-size: 13px; padding: 10px 14px 10px 30px; margin-bottom: 3px; }
         .shell.menu-collapsed .nav-section + .nav-section { border-top: 1px solid #ffffff14; margin-top: 6px; padding-top: 6px; }
         .rbtl-menu-toggle { background: transparent; color: inherit; border: 1px solid #53647b; border-radius: 8px; padding: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
         @media (max-width: 700px) { .shell.menu-collapsed { grid-template-columns: 1fr !important; } .shell.menu-collapsed .sidebar { width: 100% !important; } }
@@ -915,7 +916,7 @@ export default function Dashboard({
               {group.label && !menuCollapsed && (
                 <button type="button" className="nav-group" aria-expanded={!closed} onClick={() => setClosedGroups(c => ({ ...c, [group.key]: !c[group.key] }))}>
                   <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{group.icon}</svg>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{group.icon}</svg>
                     {group.label.toUpperCase()}
                   </span>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={closed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"} /></svg>
@@ -927,7 +928,7 @@ export default function Dashboard({
                 title={label}
                 aria-label={label}
                 className={
-                  "nav " + (tab === id ? "active" : "")
+                  "nav " + (group.label ? "nav-item " : "") + (tab === id ? "active" : "")
                 }
                 onClick={() => {
                   if (id === "daily") {
@@ -943,7 +944,7 @@ export default function Dashboard({
                 }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                  <svg width={group.label && !menuCollapsed ? 16 : 20} height={group.label && !menuCollapsed ? 16 : 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
                     {navIcons[id]}
                   </svg>
                   {!menuCollapsed && label}
