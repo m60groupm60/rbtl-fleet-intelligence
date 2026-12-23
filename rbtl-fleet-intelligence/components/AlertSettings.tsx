@@ -284,6 +284,83 @@ function ClearQuoteAlert({ db, setError, setMessage }: { db: SupabaseClient; set
   );
 }
 
+type CQDone = { complete_enabled: boolean; complete_message: string };
+function ClearQuoteComplete({ db, setError, setMessage }: { db: SupabaseClient; setError: (s: string) => void; setMessage: (s: string) => void }) {
+  const [saved, setSaved] = useState<CQDone | null>(null);
+  const [draft, setDraft] = useState<CQDone | null>(null);
+  const [status, setStatus] = useState<{ complete_sent_at: string | null; complete_sent_date: string | null }>({ complete_sent_at: null, complete_sent_date: null });
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const { data, error: err } = await db.from('clearquote_alert_settings').select('complete_enabled,complete_message,complete_sent_at,complete_sent_date').eq('id', 1).single();
+      if (err) throw err;
+      const d = data as CQDone & typeof status;
+      setSaved({ complete_enabled: d.complete_enabled, complete_message: d.complete_message });
+      setDraft({ complete_enabled: d.complete_enabled, complete_message: d.complete_message });
+      setStatus({ complete_sent_at: d.complete_sent_at, complete_sent_date: d.complete_sent_date });
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e) + ' (run supabase/11_clearquote_complete.sql in the Supabase SQL Editor first)');
+    }
+  }
+  useEffect(() => { void load(); }, [db]);
+
+  if (!draft || !saved) return null;
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+
+  async function save() {
+    if (busy || !draft) return;
+    setError(''); setMessage('');
+    if (!draft.complete_message.trim()) { setError('The message cannot be empty.'); return; }
+    if (draft.complete_enabled && !window.confirm('Switch this on?\n\nOnce every assigned van has a completed ClearQuote check today, the message is posted once to the WhatsApp group set up on the server.')) return;
+    setBusy(true);
+    try {
+      const { data, error: err } = await db.from('clearquote_alert_settings').update({ ...draft, updated_at: new Date().toISOString() }).eq('id', 1).select('id');
+      if (err) throw err;
+      if (!data?.length) throw new Error('Nothing was saved.');
+      setSaved(draft);
+      setMessage('All vans checked alert saved.');
+    } catch (e) {
+      setError(String((e as { message?: string })?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const preview = draft.complete_message.split('\\n').join('\n').split('{total}').join('16').split('{date}').join('23/12/2026').split('{time}').join('10:42').replace(/\*\*/g, '*');
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head"><h2>✅ All Vans Checked alert</h2><span>Posted once a day, as soon as the last van is done</span></div>
+        <div className="as-body">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={draft.complete_enabled} onChange={e => { setDraft({ ...draft, complete_enabled: e.target.checked }); setMessage(''); }} />
+            Send this alert automatically
+          </label>
+          <small>Last sent: {status.complete_sent_at ? ukTime(status.complete_sent_at) : 'never'}</small>
+          <p>When every van assigned today has a completed ClearQuote Daily Check, this message goes to its own WhatsApp group (separate from the outstanding-vans reminder). It is sent once a day. Use *single asterisks* for bold.</p>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head"><h2>Message</h2><span>Shown when every van is checked</span></div>
+        <div className="as-body">
+          <div className="as-chips">
+            {([['{total}', 'Vans assigned'], ['{date}', 'Date'], ['{time}', 'Time the last van was completed']] as [string, string][]).map(([ph, h]) => <button key={ph} type="button" title={h} onClick={() => setDraft({ ...draft, complete_message: draft.complete_message + ph })}>{ph}</button>)}
+          </div>
+          <textarea value={draft.complete_message} aria-label="All vans checked message" onChange={e => { setDraft({ ...draft, complete_message: e.target.value }); setMessage(''); }} />
+          <div><small>Preview (example data)</small>
+            <div className="as-preview">{preview.split('\n').map((line, li) => <div key={li}>{line.split(/(\*[^*]+\*)/).map((p, i) => p.length > 2 && p.startsWith('*') && p.endsWith('*') ? <b key={i}>{p.slice(1, -1)}</b> : p)}</div>)}</div>
+          </div>
+        </div>
+      </section>
+      <section className="panel"><div className="as-body"><div className="as-chips">
+        <button className="as-primary" disabled={busy || !changed} type="button" onClick={() => void save()}>Save</button>
+        <button disabled={busy || !changed} type="button" onClick={() => setDraft(saved)}>Undo changes</button>
+      </div></div></section>
+    </>
+  );
+}
+
 export default function AlertSettings({ db, selected }: { db: SupabaseClient; selected: string }) {
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -365,7 +442,8 @@ export default function AlertSettings({ db, selected }: { db: SupabaseClient; se
         );
       })}
       {selected === 'n:_switch' && <NetradyneSwitch db={db} setError={setError} setMessage={setMessage} />}
-      {selected.startsWith('c:') && <ClearQuoteAlert db={db} setError={setError} setMessage={setMessage} />}
+      {selected === 'c:daily' && <ClearQuoteAlert db={db} setError={setError} setMessage={setMessage} />}
+      {selected === 'c:complete' && <ClearQuoteComplete db={db} setError={setError} setMessage={setMessage} />}
       {selected.startsWith('r:') && <RotaMessages db={db} only={selected.slice(2)} setError={setError} setMessage={setMessage} />}
     </section>
   );
