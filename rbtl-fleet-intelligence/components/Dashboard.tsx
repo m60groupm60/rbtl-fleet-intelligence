@@ -316,6 +316,36 @@ export default function Dashboard({
 
   const overrides = useMemo(() => [...manualOverrides, ...autoOverrides], [manualOverrides, autoOverrides]);
 
+  // DVIC checks done by an inspector ID we cannot match to a driver: let a manager pick who drove the van.
+  const unknownChecks = useMemo(() => {
+    const manualKeys = new Set(
+      manualOverrides.map((o) => `${text(o.assignment_date)}|${regKey(o.registration)}`)
+    );
+    const byVan = new Map<string, Set<string>>();
+    inspections.forEach((i) => {
+      const id = text(i.inspector_id).trim();
+      const reg = regKey(i.registration);
+      const date = text(i.inspection_date);
+      if (!id || !reg || !date) return;
+      const key = `${date}|${reg}`;
+      byVan.set(key, (byVan.get(key) || new Set<string>()).add(id));
+    });
+    const out: Row[] = [];
+    byVan.forEach((ids, key) => {
+      if (manualKeys.has(key) || ids.size !== 1) return;
+      const id = [...ids][0];
+      if (inspectorNames.has(id)) return; // known driver - handled automatically
+      const [date, reg] = key.split("|");
+      const rows = assignments.filter(
+        (a) => text(a.assignment_date) === date && regKey(a.registration) === reg
+      );
+      if (rows.some((a) => text(a.inspector_id).trim() === id)) return; // it is the assigned driver's own ID
+      const assigned = rows.map(assignmentName).filter((n) => n !== "Unmapped");
+      out.push({ assignment_date: date, registration: reg, inspector_id: id, was: assigned.join(", ") || "—" });
+    });
+    return out.sort((a, b) => text(b.assignment_date).localeCompare(text(a.assignment_date)));
+  }, [inspections, assignments, manualOverrides, inspectorNames, profiles]);
+
   const overrideName = (
     registration: string,
     date: string
@@ -1629,6 +1659,56 @@ export default function Dashboard({
             </div>
           </section>
         )}
+
+        {manager &&
+          tab === "daily" &&
+          unknownChecks.length > 0 && (
+            <section className="panel">
+              <div className="panel-head">
+                <h2>DVIC checks by an unrecognised inspector ID</h2>
+                <span>Choose who drove - used for that day's alerts</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Registration</th>
+                      <th>Assigned</th>
+                      <th>Inspector ID</th>
+                      <th>Who drove it</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unknownChecks.map((o) => (
+                      <tr key={`${text(o.assignment_date)}|${text(o.registration)}`}>
+                        <td>{text(o.assignment_date)}</td>
+                        <td>{text(o.registration)}</td>
+                        <td>{text(o.was)}</td>
+                        <td>{text(o.inspector_id)}</td>
+                        <td>
+                          <select
+                            value=""
+                            disabled={!!savingKey}
+                            onChange={(e) =>
+                              void saveOverride(text(o.assignment_date), text(o.registration), e.target.value)
+                            }
+                          >
+                            <option value="">Choose driver…</option>
+                            {driverOptions.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
         {manager &&
           tab === "daily" &&
