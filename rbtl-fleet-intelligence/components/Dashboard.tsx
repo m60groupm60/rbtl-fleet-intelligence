@@ -177,6 +177,13 @@ export default function Dashboard({
               .order("assignment_date", { ascending: false })
               .limit(5000)
           : Promise.resolve({ data: [], error: null }),
+
+        manager
+          ? db.from("ops_drivers")
+              .select("driver_name")
+              .eq("active", true)
+              .limit(1000)
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       const tables = [
@@ -187,6 +194,7 @@ export default function Dashboard({
         "profiles",
         "netradyne_driver_overrides",
         "driver_roster",
+        "ops_drivers",
       ];
 
       const failures = requests
@@ -212,7 +220,7 @@ export default function Dashboard({
       setRoster(
         [
           ...new Set(
-            (requests[6].data || [])
+            [...(requests[6].data || []), ...(requests[7].data || [])]
               .map((row) => text(row.driver_name).trim())
               .filter(
                 (name) =>
