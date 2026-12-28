@@ -46,6 +46,8 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('active');
   const [attn, setAttn] = useState('');
+  const [reviewed, setReviewed] = useState<Set<string>>(new Set());
+  const [lastMarked, setLastMarked] = useState<string[]>([]);
   const [menu, setMenu] = useState('');
   const [panel, setPanel] = useState('');
 
@@ -66,6 +68,8 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
       setRoster((a.data as R[]) || []); setHub(all);
       const c = await db.from('amazon_status_changes').select('id,person_id,name,old_status,new_status,changed_at').eq('acknowledged', false).order('changed_at', { ascending: false }).limit(50);
       setChanges(c.error ? [] : ((c.data as Chg[]) || []));
+      const rv = await db.from('roster_reviews').select('review_key').limit(5000);
+      setReviewed(new Set(rv.error ? [] : ((rv.data as { review_key: string }[]) || []).map(x => x.review_key)));
     } catch (e) {
       setError(String((e as { message?: string })?.message || e));
     } finally { setBusy(false); }
@@ -110,14 +114,19 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
     amzActive: rows.filter(x => x.r.amazon_status === 'ACTIVE').length,
     amzInactive: rows.filter(x => x.r.amazon_status === 'INACTIVE').length,
   };
+  const hubCode = (d: D | null) => (!d ? 'none' : d.active ? 'a' : d.status === 'offboarded' ? 'o' : 'i');
+  const keyOf = (kind: string, r: R, d: D | null) => kind === 'new' ? 'new:' + r.person_id : kind === 'idle' ? 'idle:' + r.person_id + ':' + (r.last_worked || 'none') : kind === 'mismatch' ? 'mismatch:' + r.person_id + ':' + (r.amazon_status || '') + '|' + hubCode(d) : 'nocontact:' + (d?.id || r.person_id);
+  const isKind = (kind: string, x: Row) => kind === 'new' ? !x.d && x.amazonActive : kind === 'idle' ? x.idle : kind === 'mismatch' ? x.mismatch : x.noContact;
+  const REVIEW_KINDS = ['new', 'idle', 'mismatch', 'nocontact'];
+  const pending = (kind: string, x: Row) => isKind(kind, x) && !reviewed.has(keyOf(kind, x.r, x.d));
   const attnRows: [string, string, string, string, number][] = [
-    ['new', '👤', 'New Amazon drivers', 'Active on Amazon but not in the hub', rows.filter(x => !x.d && x.amazonActive).length],
-    ['idle', '🗓️', 'No recent activity', "Active drivers who haven't worked in 14 days", rows.filter(x => x.idle).length],
-    ['mismatch', '🔄', 'Status mismatch', 'Amazon and hub statuses differ', rows.filter(x => x.mismatch).length],
-    ['nocontact', '📵', 'Missing contact details', 'Active drivers without a mobile number', rows.filter(x => x.noContact).length],
+    ['new', '👤', 'New Amazon drivers', 'Active on Amazon but not in the hub', rows.filter(x => pending('new', x)).length],
+    ['idle', '🗓️', 'No recent activity', "Active drivers who haven't worked in 14 days", rows.filter(x => pending('idle', x)).length],
+    ['mismatch', '🔄', 'Status mismatch', 'Amazon and hub statuses differ', rows.filter(x => pending('mismatch', x)).length],
+    ['nocontact', '📵', 'Missing contact details', 'Active drivers without a mobile number', rows.filter(x => pending('nocontact', x)).length],
   ];
   const visible = rows.filter(x => {
-    const ok = attn ? (attn.startsWith('amz:') ? x.r.amazon_status === attn.slice(4) : attn === 'hubactive' ? !!x.d?.active && (!x.gone || x.mismatch) : attn === 'new' ? !x.d && x.amazonActive : attn === 'idle' ? x.idle : attn === 'mismatch' ? x.mismatch : x.noContact)
+    const ok = attn ? (attn.startsWith('amz:') ? x.r.amazon_status === attn.slice(4) : attn === 'hubactive' ? !!x.d?.active && (!x.gone || x.mismatch) : attn === 'newall' ? !x.d && x.amazonActive : pending(attn, x))
       : (tab === 'all' && (!x.gone || x.mismatch)) || (tab === 'active' && x.d?.active && (!x.gone || x.mismatch)) || (tab === 'inactive' && x.d && !x.d.active && !x.gone) || (tab === 'missing' && !x.d && !x.gone) || (tab === 'onboarding' && x.r.amazon_status === 'ONBOARDING');
     return ok && (x.r.name + ' ' + (x.d?.driver_name || '')).toLowerCase().includes(search.toLowerCase());
   });
@@ -125,6 +134,18 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
   const sel = rows.find(x => x.r.person_id === panel) || null;
 
   function openPanel(id: string) { setPanel(id); setMenu(''); }
+  async function markReviewed(keys: string[]) {
+    if (!keys.length) return;
+    setError('');
+    const { error: e } = await db.from('roster_reviews').upsert(keys.map(k => ({ review_key: k, reviewed_at: new Date().toISOString() })), { onConflict: 'review_key' });
+    if (e) { setError(e.message + ' (has supabase/17_roster_reviews.sql been run?)'); return; }
+    setReviewed(r => new Set([...r, ...keys])); setLastMarked(keys); setMenu('');
+  }
+  async function undoReview() {
+    const { error: e } = await db.from('roster_reviews').delete().in('review_key', lastMarked);
+    if (e) { setError(e.message); return; }
+    setReviewed(r => { const n = new Set(r); lastMarked.forEach(k => n.delete(k)); return n; }); setLastMarked([]);
+  }
   async function dismiss(ids: number[]) {
     const { error: e } = await db.from('amazon_status_changes').update({ acknowledged: true }).in('id', ids);
     if (e) setError(e.message); else setChanges(c => c.filter(x => !ids.includes(x.id)));
@@ -144,7 +165,7 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
     <style>{`.dr{min-width:0}.dr .dr-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:0 0 14px}.dr .dr-card{background:#ffffff0a;border:1px solid #ffffff1a;border-radius:12px;padding:10px 14px;height:100px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between}.dr .dr-card-h{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}.dr .dr-card-b{display:flex;gap:6px;align-items:flex-end}.dr .dr-card-b button{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:0;border:1px solid transparent;background:transparent;color:inherit;border-radius:8px;padding:2px 8px;cursor:pointer;text-align:left}.dr .dr-card-b button:hover{background:#ffffff0d}.dr .dr-card-b button.on{border-color:#94a3b8;background:#ffffff1a}.dr .dr-card-b b{font-size:24px;line-height:1.2}.dr .dr-card-b span{font-size:12px;color:#94a3b8;line-height:1.2}.dr .dr-sub{margin:-4px 0 14px;color:#94a3b8;font-size:13px}.dr .dr-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px 0}.dr .dr-tab{border:0;background:transparent;color:#94a3b8;padding:6px 14px;border-radius:999px;cursor:pointer;font-size:13px}.dr .dr-tab.on{background:#ffffff1f;color:#fff}.dr .dr-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 16px}.dr input,.dr select,.dr textarea{box-sizing:border-box;padding:8px 12px;border:1px solid #64748b;border-radius:999px;background:transparent;color:inherit;font:inherit}.dr textarea{border-radius:10px;width:100%}.dr select option{color:#e2e8f0;background:#1e293b}.dr button{font:inherit}.dr .dr-btn{cursor:pointer;border:1px solid #64748b;border-radius:7px;padding:5px 12px;background:transparent;color:inherit;font-size:12px}.dr .dr-btn:disabled{opacity:.5;cursor:not-allowed}.dr table th{padding:6px 14px;font-size:12px;text-transform:none;letter-spacing:0}.dr .panel-head h2{text-transform:none;letter-spacing:0}.dr table td{padding:5px 14px;white-space:nowrap;font-size:13px}.dr tr.mm td{background:#f59e0b14}.dr .dr-name{background:none;border:0;color:inherit;font-weight:600;cursor:pointer;padding:0;text-align:left}.dr .dr-name:hover{text-decoration:underline}.dr .sm{color:#94a3b8;font-size:11px}.dr .dr-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px}.dr .dr-pill i{width:8px;height:8px;border-radius:50%;display:inline-block}.dr .dr-dots{background:none;border:0;color:inherit;font-size:18px;cursor:pointer;padding:0 6px;letter-spacing:1px}.dr .dr-menu{position:absolute;right:14px;top:30px;z-index:20;min-width:170px;background:#16233a;border:1px solid #475569;border-radius:10px;padding:4px;box-shadow:0 8px 24px #0008}.dr .dr-menu button{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;padding:8px 10px;border-radius:7px;cursor:pointer;font-size:13px}.dr .dr-menu button:hover{background:#ffffff14}.dr .dr-attn{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;padding:0 16px 12px}.dr .dr-attn button{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid #334155;background:#ffffff08;color:inherit;border-radius:10px;padding:8px 12px;cursor:pointer}.dr .dr-attn button.on{border-color:#f59e0b}.dr .dr-attn b{margin-left:auto;font-size:18px;color:#fbbf24}.dr .dr-attn b.z{color:#64748b}.dr .dr-over{position:fixed;inset:0;z-index:1000;background:#0007;display:flex;justify-content:flex-end}.dr .dr-side{width:min(440px,100%);height:100%;overflow:auto;background:#101a2c;border-left:1px solid #334155;padding:20px}.dr .dr-av{width:52px;height:52px;border-radius:50%;background:#243450;display:grid;place-items:center;font-weight:700;letter-spacing:1px}.dr .dr-kv{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 0;border-top:1px solid #334155;border-bottom:1px solid #334155;margin:14px 0}.dr .dr-kv small{display:block;color:#94a3b8;font-size:12px}.dr .dr-row{display:flex;justify-content:space-between;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid #1e2a40;color:inherit;padding:11px 2px;cursor:pointer;text-align:left;font-size:14px}.dr .dr-danger{width:100%;margin-top:16px;padding:10px;border:1px solid #b91c1c;color:#f87171;background:transparent;border-radius:8px;cursor:pointer}.dr .dr-ok{width:100%;margin-top:16px;padding:10px;border:1px solid #16a34a;color:#4ade80;background:transparent;border-radius:8px;cursor:pointer}`}</style>
     <p className="dr-sub">Amazon's driver records compared with your hub. Amazon updates never change a driver in the hub; edit drivers in Driver Details.</p>
     <div className="dr-cards">
-      {([['Amazon', counts.amzActive + counts.onboarding + counts.amzInactive + ' drivers', '#fbbf24', [['amz:ACTIVE', counts.amzActive, 'Active', '#4ade80'], ['amz:ONBOARDING', counts.onboarding, 'Onboarding', '#60a5fa'], ['amz:INACTIVE', counts.amzInactive, 'Inactive', '#f87171']]], ['RBTL hub', '', '#e2e8f0', [['hubactive', counts.active, 'Active in hub', '#4ade80'], ['new', rows.filter(x => !x.d && x.amazonActive).length, 'Active on Amazon, not in hub', '#fbbf24']]]] as [string, string, string, [string, number, string, string][]][]).map(([t, sub, c, stats]) => <div key={t} className="dr-card">
+      {([['Amazon', counts.amzActive + counts.onboarding + counts.amzInactive + ' drivers', '#fbbf24', [['amz:ACTIVE', counts.amzActive, 'Active', '#4ade80'], ['amz:ONBOARDING', counts.onboarding, 'Onboarding', '#60a5fa'], ['amz:INACTIVE', counts.amzInactive, 'Inactive', '#f87171']]], ['RBTL hub', '', '#e2e8f0', [['hubactive', counts.active, 'Active in hub', '#4ade80'], ['newall', rows.filter(x => !x.d && x.amazonActive).length, 'Active on Amazon, not in hub', '#fbbf24']]]] as [string, string, string, [string, number, string, string][]][]).map(([t, sub, c, stats]) => <div key={t} className="dr-card">
         <div className="dr-card-h"><b style={{ color: c }}>{t}</b><span className="sm">{sub}</span></div>
         <div className="dr-card-b">{stats.map(([k, n, l, col]) => <button key={k} className={attn === k ? 'on' : ''} onClick={() => { setAttn(attn === k ? '' : k); setSearch(''); }}><b style={{ color: col }}>{n}</b><span>{l}</span></button>)}</div>
       </div>)}
@@ -160,12 +181,16 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
       </div>)}</div>
     </section>}
     <section className="panel">
-      <div className="panel-head"><h2>Requires attention</h2></div>
-      <div className="dr-attn" style={{ paddingTop: 12 }}>{attnRows.map(([k, ic, t, sub, n]) => <button key={k} className={attn === k ? 'on' : ''} onClick={() => setAttn(attn === k ? '' : k)}><span>{ic}</span><span><b style={{ all: 'unset', fontWeight: 600 }}>{t}</b><br /><span className="sm">{sub}</span></span><b className={n ? '' : 'z'}>{n}</b></button>)}</div>
+      <div className="panel-head"><h2>Requires attention</h2>{!busy && roster.length > 0 && attnRows.every(a => a[4] === 0) && <span style={{ color: '#4ade80' }}>✓ Up to date</span>}</div>
+      {!busy && roster.length > 0 && attnRows.every(a => a[4] === 0)
+        ? <p className="sm" style={{ padding: '14px 16px', margin: 0, fontSize: 13 }}>✓ Everything has been reviewed. Amazon and the hub are up to date{reviewed.size ? ' (' + reviewed.size + ' reviewed items)' : ''}. Anything new, or any status that changes, will appear here again for review.</p>
+        : <div className="dr-attn" style={{ paddingTop: 12 }}>{attnRows.map(([k, ic, t, sub, n]) => <button key={k} className={attn === k ? 'on' : ''} onClick={() => setAttn(attn === k ? '' : k)}><span>{ic}</span><span><b style={{ all: 'unset', fontWeight: 600 }}>{t}</b><br /><span className="sm">{sub}</span></span><b className={n ? '' : 'z'}>{n}</b></button>)}</div>}
+      {lastMarked.length > 0 && <p className="sm" style={{ padding: '0 16px 12px', margin: 0, fontSize: 13 }}>Marked {lastMarked.length} as reviewed. <button className="dr-name" style={{ textDecoration: 'underline' }} onClick={() => void undoReview()}>Undo</button></p>}
     </section>
     <section className="panel"><div className="panel-head"><h2>Drivers</h2><span>{visible.length} shown</span></div>
       <div className="dr-tabs">{([['active', 'Active in hub', counts.active], ['inactive', 'Inactive in hub', counts.inactive], ['missing', 'Not in hub', counts.missing], ['onboarding', 'Onboarding', counts.onboarding], ['all', 'All', counts.all]] as [string, string, number][]).map(([k, l, n]) => <button key={k} className={'dr-tab ' + (!attn && tab === k ? 'on' : '')} onClick={() => { setAttn(''); setTab(k); }}>{l} ({n})</button>)}
-        {attn && <button className="dr-tab on" onClick={() => setAttn('')}>Showing: {attnRows.find(a => a[0] === attn)?.[2] || ({ 'amz:ACTIVE': 'Active on Amazon', 'amz:ONBOARDING': 'Onboarding on Amazon', 'amz:INACTIVE': 'Inactive on Amazon', hubactive: 'Active in hub' } as Record<string, string>)[attn]} ✕</button>}</div>
+        {REVIEW_KINDS.includes(attn) && visible.length > 0 && <button className="dr-btn" onClick={() => void markReviewed(visible.map(x => keyOf(attn, x.r, x.d)))}>✓ Mark all {visible.length} as reviewed</button>}
+        {attn && <button className="dr-tab on" onClick={() => setAttn('')}>Showing: {attnRows.find(a => a[0] === attn)?.[2] || ({ newall: 'Active on Amazon, not in hub', 'amz:ACTIVE': 'Active on Amazon', 'amz:ONBOARDING': 'Onboarding on Amazon', 'amz:INACTIVE': 'Inactive on Amazon', hubactive: 'Active in hub' } as Record<string, string>)[attn]} ✕</button>}</div>
       <div className="dr-tools">
         <input aria-label="Search drivers" placeholder="Search drivers…" value={search} onChange={e => setSearch(e.target.value)} style={{ flex: '1 1 240px' }} />
         <button className="dr-btn" disabled={busy} onClick={() => void load()}>Refresh</button>
@@ -178,6 +203,7 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
           <td>{d ? pill(hubLabel(d), d.active ? '#4ade80' : '#94a3b8') : pill('Not in hub', '#fbbf24')}{mismatch && <span title="Amazon and hub statuses differ" style={{ color: '#fbbf24', marginLeft: 8 }}>⚠</span>}</td>
           <td>{ukDate(r.last_worked)}</td>
           <td style={{ position: 'relative', textAlign: 'right' }}>
+            {REVIEW_KINDS.includes(attn) && <button className="dr-btn" style={{ marginRight: 6 }} onClick={() => void markReviewed([keyOf(attn, r, d)])}>✓ Reviewed</button>}
             <button className="dr-dots" aria-label="Driver menu" onClick={() => setMenu(menu === r.person_id ? '' : r.person_id)}>⋯</button>
             {menu === r.person_id && <><div style={{ position: 'fixed', inset: 0, zIndex: 10 }} onClick={() => setMenu('')} /><div className="dr-menu">
               <button onClick={() => openPanel(r.person_id)}>View comparison</button>
