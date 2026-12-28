@@ -9,7 +9,6 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
   const [hasNew, setHasNew] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -84,24 +83,24 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
     <p className="dm-sub">Manage driver information and employment status. This is the main place to view and edit drivers; the Amazon Roster page only compares Amazon's records with these.</p>
     {error && !editing && !bulk && <p className="error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     <section className="panel">
-      <div className="panel-head"><h2>Driver Details</h2><span>{visible.length} drivers</span></div>
+      <div className="panel-head"><h2>Driver Details</h2><span>{visible.length} {({ all: 'drivers', active: 'active drivers', inactive: 'inactive drivers', offboarded: 'offboarded drivers', missing: 'active drivers missing a mobile', duplicate: 'drivers with a duplicate mobile' } as Record<string, string>)[filter]}</span></div>
       <div className="dm-tools">
         <div style={{ flex: '1 1 240px' }}><input aria-label="Search drivers" placeholder="Search drivers…" value={search} onChange={e => setSearch(e.target.value)} /></div>
         <div><select aria-label="Filter by status" value={filter} onChange={e => setFilter(e.target.value)}>{[['all', 'All statuses'], ['active', 'Active'], ['inactive', 'Inactive'], ['offboarded', 'Offboarded'], ['missing', 'Active, missing mobile'], ['duplicate', 'Duplicate mobile']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-        <button onClick={() => setReveal(v => !v)}>{reveal ? 'Hide emails' : 'Show emails'}</button>
         <button disabled={busy} onClick={() => void load()}>Refresh</button>
         <button disabled={busy || !!editing} onClick={() => setBulk(v => !v)}>Import numbers</button>
         <button className="dm-primary" disabled={busy || bulk} onClick={() => edit()}>+ Add driver</button>
       </div>
-      <div className="table-wrap"><table><thead><tr>{['Driver name', 'Nickname', 'Mobile', 'Email', 'Status', ''].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+      <div className="table-wrap"><table style={{ tableLayout: 'fixed', width: '100%', minWidth: 900 }}><colgroup>{[24, 10, 16, 14, 22, 8, 6].map((w, i) => <col key={i} style={{ width: w + '%' }} />)}</colgroup><thead><tr>{['Driver name', 'Nickname', 'Transporter ID', 'Mobile', 'Email', 'Status', 'Actions'].map((h, i) => <th key={i} style={i === 6 ? { textAlign: 'right' } : undefined}>{h}</th>)}</tr></thead>
         <tbody>{visible.map(r => {
           const n = phone(r.mobile_number || '');
           const st = stOf(r);
           return <tr key={r.id}>
-            <td><b>{r.driver_name}</b></td>
+            <td style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}><b>{r.driver_name}</b></td>
             <td>{r.nickname || <span className="dm-mute">—</span>}</td>
+            <td title={r.transporter_id || ''} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.transporter_id || <span className="dm-mute">—</span>}</td>
             <td>{!n ? <span className="dm-warn">Missing</span> : n}{duplicate(n, r.id) && <span className="dm-warn"> · Duplicate</span>}</td>
-            <td>{!r.email ? <span className="dm-mute">—</span> : reveal ? r.email : <span className="dm-mute">•••••</span>}</td>
+            <td title={r.email || ''} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.email || <span className="dm-mute">—</span>}</td>
             <td>{dot(st)}</td>
             <td style={{ textAlign: 'right' }}>{valid(n) && <a className="dm-link dm-ico" title="WhatsApp" href={'https://wa.me/' + n.slice(1)} target="_blank" rel="noopener noreferrer">💬</a>}<button className="dm-ico" aria-label={'Edit ' + r.driver_name} title="Edit" disabled={busy || bulk} onClick={() => edit(r)}>✎</button></td>
           </tr>;
