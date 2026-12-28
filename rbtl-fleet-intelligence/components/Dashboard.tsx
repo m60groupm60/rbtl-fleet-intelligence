@@ -5,6 +5,7 @@ import WorkingHours from "./WorkingHours";
 import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
 import DriverManagement from "./DriverManagement";
+import DriverRoster from "./DriverRoster";
 import DailyOperations from "./DailyOperations";
 import AlertSettings from "./AlertSettings";
 import Availability from "./Availability";
@@ -926,7 +927,7 @@ export default function Dashboard({
   const cqMetricsReady = cqReady && !loading && !error && from === cqDate && to === cqDate;
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
-  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "alert-settings" || tab === "availability";
+  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "roster" || tab === "alert-settings" || tab === "availability";
   const ALERT_TREE: { key: string; label: string; icon: ReactNode; children: string[][] }[] = [
     { key: "netradyne", label: "Netradyne", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></>, children: [["n:_switch", "Alerts On / Off", "⚙️"], ["n:Speeding Alert", "Speeding Alert", "🚨"], ["n:Traffic Light Violation", "Traffic Light Violation", "🚦"], ["n:Sign Violation", "Sign Violation", "🛑"], ["n:Driver Distraction", "Driver Distraction", "📱"], ["n:Following Distance", "Following Distance", "🚗🚙"]] },
     { key: "rota", label: "Rota", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, children: [["r:message_template", "Request Message", "📅"], ["r:reminder_template", "Reminder Message", "🔔"]] },
@@ -936,13 +937,14 @@ export default function Dashboard({
     { key: "top", items: [["overview", "Daily Overview"]] },
     { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["rota", "Rota"], ["operations", "Daily Operations"]] : [] },
     { key: "fleet", label: "Fleet", icon: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>, items: manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : [] },
-    { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: [...(manager ? [["drivers", "Drivers"], ["working-hours", "Working Hours"]] : []), ["assignments", "Driver Assignments"]] },
+    { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: [...(manager ? [["drivers", "Drivers"], ["roster", "Driver Roster"], ["working-hours", "Working Hours"]] : []), ["assignments", "Driver Assignments"]] },
     { key: "safety", label: "Safety & Compliance", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></>, items: [["daily", "Netradyne Alerts"], ...(manager ? [["concessions", "Concessions"]] : [])] },
     { key: "communications", label: "Communications", icon: <><path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.2-4.3A8 8 0 1 1 21 12z"/></>, items: manager ? [["alert-settings", "Communication Alerts"], ["availability", "Driver Availability"]] : [] },
   ]).filter(g => g.items.length);
 
   const navIcons: Record<string, ReactNode> = {
     drivers: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>,
+    roster: <><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></>,
     "working-hours": <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
     fleet: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     rota: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2"/></>,
@@ -958,6 +960,7 @@ export default function Dashboard({
 
   const pageTitles: Record<string, string> = {
     drivers: "Driver Management",
+    roster: "Driver Roster",
     fleet: "Fleet Management",
     rota: "Rota",
     operations: "Daily Operations",
@@ -1212,6 +1215,7 @@ export default function Dashboard({
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "drivers" && <DriverManagement db={db} />}
+        {manager && tab === "roster" && <DriverRoster db={db} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
         {manager && tab === "alert-settings" && <AlertSettings db={db} selected={alertSel} />}
         {manager && tab === "availability" && <Availability db={db} />}
