@@ -28,6 +28,7 @@ function phone(raw: string) {
   return n;
 }
 const valid = (n: string) => /^\+[1-9]\d{7,14}$/.test(n) && (!n.startsWith('+44') || /^\+447\d{9}$/.test(n));
+const nameKey = (s: string) => tokens(s).join(' ');
 const tidy = (s: string) => s.trim().split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 const ukDate = (s: string | null) => (s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '—');
 
@@ -61,11 +62,18 @@ export default function DriverRoster({ db }: { db: SupabaseClient }) {
 
   const rows = useMemo(() => {
     const byPhone = new Map<string, D>();
-    for (const d of hub) { const n = phone(d.mobile_number || ''); if (n) byPhone.set(n, d); }
+    const byName = new Map<string, D>();
+    for (const d of hub) {
+      const n = phone(d.mobile_number || '');
+      if (n) byPhone.set(n, d);
+      if (!byName.has(nameKey(d.driver_name))) byName.set(nameKey(d.driver_name), d);
+    }
+    // matched by NAME (exact, then similar). A shared phone number alone is only shown as a hint, never used to match.
     return roster.map(r => {
+      const d = byName.get(nameKey(r.name)) || hub.find(h => similar(tokens(h.driver_name), tokens(r.name))) || null;
       const n = phone(r.phone || '');
-      const d = (n && byPhone.get(n)) || hub.find(h => similar(tokens(h.driver_name), tokens(r.name))) || null;
-      return { r, d };
+      const p = !d && n ? byPhone.get(n) || null : null;
+      return { r, d, p };
     }).sort((x, y) => (y.r.last_worked || '').localeCompare(x.r.last_worked || '') || (y.r.reserved_days || 0) - (x.r.reserved_days || 0) || x.r.name.localeCompare(y.r.name));
   }, [roster, hub]);
 
@@ -104,12 +112,12 @@ export default function DriverRoster({ db }: { db: SupabaseClient }) {
         <span className="sm">{synced ? 'Amazon list last updated ' + new Date(synced).toLocaleString('en-GB') : 'Amazon list not loaded yet'}</span>
       </div>
       <div className="table-wrap"><table><thead><tr>{['Driver', 'Amazon status', 'Days reserved (4 wks)', 'Last worked for you', 'In hub as', 'Hub status'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{visible.map(({ r, d }) => <tr key={r.person_id}>
-          <td><b>{r.name}</b></td>
+        <tbody>{visible.map(({ r, d, p }) => <tr key={r.person_id}>
+          <td><b>{tidy(r.name)}</b></td>
           <td>{r.amazon_status || '—'}</td>
           <td>{r.reserved_days ?? 0}</td>
           <td>{ukDate(r.last_worked)}</td>
-          <td>{d ? (d.driver_name === tidy(r.name) ? <span className="sm">same name</span> : d.driver_name) : <span className="warn">Not in hub</span>}</td>
+          <td>{d ? (nameKey(d.driver_name) === nameKey(r.name) ? <span className="sm">same name</span> : d.driver_name) : <><span className="warn">Not in hub</span>{p && <span className="sm"> · same phone as {p.driver_name}</span>}</>}</td>
           <td>{d ? <button className={d.active ? 'on' : 'off'} disabled={saving === d.id} onClick={() => void setActive(d.id, !d.active)} title="Click to switch">{d.active ? 'Active' : 'Inactive'}</button>
             : <><button disabled={saving === r.person_id} onClick={() => void addDriver(r, true)}>Add as Active</button> <button disabled={saving === r.person_id} onClick={() => void addDriver(r, false)}>Add as Inactive</button></>}</td>
         </tr>)}</tbody></table></div>
