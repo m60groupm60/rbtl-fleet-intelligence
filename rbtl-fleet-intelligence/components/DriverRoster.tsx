@@ -105,7 +105,7 @@ export default function DriverRoster({ db, go }: { db: SupabaseClient; go?: (tab
       // an old or duplicate Amazon account for someone who has a live Amazon account is not a real mismatch
       const dupe = !!d && !amazonActive && covered.has(d.id);
       return { r, d, p, amazonActive, gone, mismatch: !!d && !dupe && d.follow_amazon !== false && d.active !== amazonActive, idle: !!d?.active && (!r.last_worked || r.last_worked < cut), noContact: !!d?.active && !d.mobile_number };
-    }).sort((x, y) => (y.r.last_worked || '').localeCompare(x.r.last_worked || '') || x.r.name.localeCompare(y.r.name));
+    }).sort((x, y) => x.r.name.localeCompare(y.r.name, 'en', { sensitivity: 'base' }));
   }, [roster, hub]);
 
   const counts = {
