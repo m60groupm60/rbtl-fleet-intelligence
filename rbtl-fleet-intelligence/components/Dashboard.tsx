@@ -960,7 +960,7 @@ export default function Dashboard({
 
   const pageTitles: Record<string, string> = {
     drivers: "Driver Management",
-    roster: "Driver Roster",
+    roster: "Driver Management",
     fleet: "Fleet Management",
     rota: "Rota",
     operations: "Daily Operations",
@@ -1215,7 +1215,7 @@ export default function Dashboard({
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "drivers" && <DriverManagement db={db} />}
-        {manager && tab === "roster" && <DriverRoster db={db} />}
+        {manager && tab === "roster" && <DriverRoster db={db} go={(t) => setTab(t)} />}
         {manager && tab === "operations" && <DailyOperations db={db} />}
         {manager && tab === "alert-settings" && <AlertSettings db={db} selected={alertSel} />}
         {manager && tab === "availability" && <Availability db={db} />}
