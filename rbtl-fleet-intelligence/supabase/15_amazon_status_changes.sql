@@ -6,7 +6,8 @@ create table if not exists public.amazon_status_changes (
   old_status text,
   new_status text,
   changed_at timestamptz not null default now(),
-  acknowledged boolean not null default false
+  acknowledged boolean not null default false,
+  notified boolean not null default false
 );
 alter table public.amazon_status_changes enable row level security;
 revoke all on public.amazon_status_changes from anon, authenticated;
@@ -19,3 +20,4 @@ drop policy if exists amazon_status_changes_manager_update on public.amazon_stat
 create policy amazon_status_changes_manager_update on public.amazon_status_changes for update to authenticated
   using (exists(select 1 from public.profiles where id=auth.uid() and role='manager'))
   with check (exists(select 1 from public.profiles where id=auth.uid() and role='manager'));
+alter table public.amazon_status_changes add column if not exists notified boolean not null default false;
