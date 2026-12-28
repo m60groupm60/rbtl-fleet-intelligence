@@ -88,7 +88,7 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
       <div className="dm-tools">
         <div style={{ flex: '1 1 240px' }}><input aria-label="Search drivers" placeholder="Search drivers…" value={search} onChange={e => setSearch(e.target.value)} /></div>
         <div><select aria-label="Filter by status" value={filter} onChange={e => setFilter(e.target.value)}>{[['all', 'All statuses'], ['active', 'Active'], ['inactive', 'Inactive'], ['offboarded', 'Offboarded'], ['missing', 'Active, missing mobile'], ['duplicate', 'Duplicate mobile']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-        <button onClick={() => setReveal(v => !v)}>{reveal ? 'Hide contact details' : 'Show contact details'}</button>
+        <button onClick={() => setReveal(v => !v)}>{reveal ? 'Hide emails' : 'Show emails'}</button>
         <button disabled={busy} onClick={() => void load()}>Refresh</button>
         <button disabled={busy || !!editing} onClick={() => setBulk(v => !v)}>Import numbers</button>
         <button className="dm-primary" disabled={busy || bulk} onClick={() => edit()}>+ Add driver</button>
@@ -100,7 +100,7 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
           return <tr key={r.id}>
             <td><b>{r.driver_name}</b></td>
             <td>{r.nickname || <span className="dm-mute">—</span>}</td>
-            <td>{!n ? <span className="dm-warn">Missing</span> : reveal ? n : <span className="dm-mute">•••••</span>}{duplicate(n, r.id) && <span className="dm-warn"> · Duplicate</span>}</td>
+            <td>{!n ? <span className="dm-warn">Missing</span> : n}{duplicate(n, r.id) && <span className="dm-warn"> · Duplicate</span>}</td>
             <td>{!r.email ? <span className="dm-mute">—</span> : reveal ? r.email : <span className="dm-mute">•••••</span>}</td>
             <td>{dot(st)}</td>
             <td style={{ textAlign: 'right' }}>{valid(n) && <a className="dm-link dm-ico" title="WhatsApp" href={'https://wa.me/' + n.slice(1)} target="_blank" rel="noopener noreferrer">💬</a>}<button className="dm-ico" aria-label={'Edit ' + r.driver_name} title="Edit" disabled={busy || bulk} onClick={() => edit(r)}>✎</button></td>
