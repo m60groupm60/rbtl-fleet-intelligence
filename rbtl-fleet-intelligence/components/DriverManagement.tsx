@@ -2,28 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-type Status = 'active' | 'inactive' | 'offboarded';
-type Driver = {
-  id: string; driver_name: string; nickname?: string | null; email: string | null; transporter_id: string | null; mobile_number: string | null;
-  notes: string | null; active: boolean; status?: string | null; deactivated_at?: string | null; deactivation_reason?: string | null;
-};
-type Form = { driver_name: string; nickname: string; email: string; transporter_id: string; mobile_number: string; notes: string; status: Status; reason: string };
-const blank: Form = { driver_name: '', nickname: '', email: '', transporter_id: '', mobile_number: '', notes: '', status: 'active', reason: '' };
-const COLS = 'id,driver_name,email,transporter_id,mobile_number,notes,active';
-const NEW_COLS = ',nickname,status,deactivated_at,deactivation_reason';
-
-function phone(raw: string) {
-  let n = raw.trim().replace(/[\s().-]/g, '');
-  if (n.startsWith('00')) n = '+' + n.slice(2);
-  if (/^07\d{9}$/.test(n)) n = '+44' + n.slice(1);
-  if (/^447\d{9}$/.test(n)) n = '+' + n;
-  return n;
-}
-const valid = (n: string) => /^\+[1-9]\d{7,14}$/.test(n) && (!n.startsWith('+44') || /^\+447\d{9}$/.test(n));
-const stOf = (d: Driver): Status => (d.active ? 'active' : d.status === 'offboarded' ? 'offboarded' : 'inactive');
-const COLOR: Record<Status, string> = { active: '#4ade80', inactive: '#fbbf24', offboarded: '#f87171' };
-const LABEL: Record<Status, string> = { active: 'Active', inactive: 'Inactive', offboarded: 'Offboarded' };
-const initials = (s: string) => s.trim().split(/\s+/).filter((_, i, a) => i === 0 || i === a.length - 1).map(t => t[0] || '').join('').toUpperCase();
+import DriverEditModal, { COLS, NEW_COLS, COLOR, LABEL, phone, valid, stOf, type Driver, type Status } from './DriverEditModal';
 
 export default function DriverManagement({ db, focus }: { db: SupabaseClient; focus?: string }) {
   const [rows, setRows] = useState<Driver[]>([]);
@@ -34,8 +13,7 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [form, setForm] = useState<Form>(blank);
+  const [editing, setEditing] = useState<{ driver?: Driver } | null>(null);
   const [bulk, setBulk] = useState(false);
   const [paste, setPaste] = useState('');
 
@@ -66,36 +44,7 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
     return ok && [r.driver_name, r.nickname, r.email, r.transporter_id, r.mobile_number].join(' ').toLowerCase().includes(search.toLowerCase());
   });
 
-  function edit(r?: Driver) {
-    setError(''); setMessage(''); setEditing(r?.id || 'new');
-    setForm(r ? { driver_name: r.driver_name, nickname: r.nickname || '', email: r.email || '', transporter_id: r.transporter_id || '', mobile_number: r.mobile_number || '', notes: r.notes || '', status: stOf(r), reason: r.deactivation_reason || '' } : { ...blank });
-  }
-  async function save() {
-    if (!editing || busy) return;
-    setError(''); setMessage('');
-    const n = phone(form.mobile_number);
-    if (!form.driver_name.trim()) { setError('Enter a driver name.'); return; }
-    if (n && !valid(n)) { setError('Enter a valid mobile number, including country code if not UK.'); return; }
-    if (duplicate(n, editing)) { setError('This mobile number is already assigned to another driver.'); return; }
-    const tid = form.transporter_id.trim();
-    if (tid && rows.some(r => r.id !== editing && r.transporter_id?.trim().toLowerCase() === tid.toLowerCase())) { setError('Transporter ID already exists.'); return; }
-    setBusy(true);
-    try {
-      const isActive = form.status === 'active';
-      const prev = rows.find(r => r.id === editing);
-      const payload: Record<string, unknown> = { driver_name: form.driver_name.trim(), email: form.email.trim() || null, transporter_id: tid || null, mobile_number: n || null, notes: form.notes.trim() || null, active: isActive };
-      if (hasNew) {
-        payload.nickname = form.nickname.trim() || null;
-        payload.status = form.status;
-        payload.deactivated_at = isActive ? null : (prev && !prev.active && prev.deactivated_at) || new Date().toISOString();
-        payload.deactivation_reason = isActive ? null : form.reason.trim() || null;
-      }
-      const q = editing === 'new' ? db.from('ops_drivers').insert(payload) : db.from('ops_drivers').update(payload).eq('id', editing);
-      const { error: e } = await q.select('id').single();
-      if (e) throw e;
-      setEditing(null); setMessage('Driver saved.'); await load();
-    } catch (e) { setError(String((e as { message?: string })?.message || e)); } finally { setBusy(false); }
-  }
+  const edit = (r?: Driver) => { setError(''); setMessage(''); setEditing({ driver: r }); };
   async function importNumbers() {
     if (busy) return;
     setError(''); setMessage('');
@@ -160,33 +109,7 @@ export default function DriverManagement({ db, focus }: { db: SupabaseClient; fo
       {busy && <p className="empty">Loading / saving…</p>}{!busy && !visible.length && <p className="empty">No matching drivers.</p>}
     </section>
 
-    {editing && <div className="dm-overlay" role="dialog" aria-modal="true" onMouseDown={e => { if (e.target === e.currentTarget && !busy) setEditing(null); }}><div className="dm-modal">
-      <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-        <div className="dm-av">{initials(form.driver_name) || '+'}</div>
-        <div style={{ flex: 1 }}><b style={{ fontSize: 18 }}>{editing === 'new' ? 'Add driver' : 'Edit driver'}</b><div className="dm-sub" style={{ margin: 0 }}>{form.driver_name}</div></div>
-        <button className="dm-ico" aria-label="Close" onClick={() => setEditing(null)}>✕</button>
-      </div>
-      {error && <p className="error" role="alert" style={{ marginTop: 12 }}>{error}</p>}
-      <form onSubmit={e => { e.preventDefault(); void save(); }}>
-        <div className="dm-fields">
-          <label>Full name (Amazon)<input required readOnly={editing !== 'new'} value={form.driver_name} onChange={e => setForm(f => ({ ...f, driver_name: e.target.value }))} /></label>
-          {hasNew && <label>Nickname / Display name<input value={form.nickname} onChange={e => setForm(f => ({ ...f, nickname: e.target.value }))} /></label>}
-          <label>Mobile number<input type="tel" placeholder="Enter mobile number" value={form.mobile_number} onChange={e => setForm(f => ({ ...f, mobile_number: e.target.value }))} /></label>
-          <label>Email address<input type="email" placeholder="Enter email address" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} /></label>
-          <label>Transporter ID<input value={form.transporter_id} onChange={e => setForm(f => ({ ...f, transporter_id: e.target.value }))} /></label>
-          <label>Management notes<textarea rows={3} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></label>
-        </div>
-        <div style={{ display: 'grid', gap: 10 }}>
-          <b style={{ fontSize: 14 }}>Driver status</b>
-          {([['active', 'Available for rota and daily operations'], ['inactive', 'Temporarily unavailable'], ['offboarded', 'No longer working for RBTL']] as [Status, string][]).map(([k, d]) => <label key={k} className="dm-radio" style={hasNew || k === 'active' || k === 'inactive' ? undefined : { display: 'none' }}>
-            <input type="radio" name="status" checked={form.status === k} disabled={!hasNew && k === 'offboarded'} onChange={() => setForm(f => ({ ...f, status: k }))} /><span style={{ color: COLOR[k], minWidth: 84 }}>{LABEL[k]}</span><span className="sm" style={{ color: '#94a3b8' }}>{d}</span>
-          </label>)}
-          {form.status !== 'active' && hasNew && <input placeholder="Reason (optional)" value={form.reason} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} />}
-          {!hasNew && <p className="sm" style={{ color: '#94a3b8', margin: 0 }}>Offboarded, nickname and the deactivation reason need the latest database update (supabase/16_driver_details.sql).</p>}
-        </div>
-        <div className="dm-acts" style={{ marginTop: 18 }}><button type="button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button><button className="dm-primary" disabled={busy} type="submit">Save changes</button></div>
-      </form>
-    </div></div>}
+    {editing && <DriverEditModal key={editing.driver?.id || 'new'} db={db} rows={rows} hasNew={hasNew} driver={editing.driver} onClose={() => setEditing(null)} onSaved={m => { setEditing(null); setMessage(m); void load(); }} />}
 
     {bulk && <div className="dm-overlay" role="dialog" aria-modal="true" onMouseDown={e => { if (e.target === e.currentTarget && !busy) setBulk(false); }}><div className="dm-modal">
       <b style={{ fontSize: 18 }}>Import mobile numbers</b>
