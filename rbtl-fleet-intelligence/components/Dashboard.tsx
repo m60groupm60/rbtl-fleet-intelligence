@@ -5,6 +5,7 @@ import WorkingHours from "./WorkingHours";
 import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
 import DriverStatus from "./DriverStatus";
+import Scorecard from "./Scorecard";
 import DailyOperations from "./DailyOperations";
 import AlertSettings from "./AlertSettings";
 import Availability from "./Availability";
@@ -1218,7 +1219,7 @@ export default function Dashboard({
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
         {manager && tab === "drivers" && <DriverStatus db={db} />}
-        {manager && tab === "scorecard" && <div className="panel"><div className="panel-head"><h2>Scorecard</h2></div><p className="empty">Coming soon: the scorecard data will be added here.</p></div>}
+        {manager && tab === "scorecard" && <Scorecard db={db} />}
         {manager && tab === "netradyne-flags" && <div className="panel"><div className="panel-head"><h2>Netradyne</h2></div><p className="empty">Coming soon: driver flagging from Netradyne.</p></div>}
         {manager && tab === "operations" && <DailyOperations db={db} />}
         {manager && tab === "alert-settings" && <AlertSettings db={db} selected={alertSel} />}
