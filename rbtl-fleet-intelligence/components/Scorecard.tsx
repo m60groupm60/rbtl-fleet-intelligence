@@ -13,7 +13,7 @@ const btn = (on = false, danger = false): React.CSSProperties => ({ border: '1px
 const th: React.CSSProperties = { textAlign: 'left', padding: '9px 10px', fontSize: 12, color: '#94a3b8', fontWeight: 600, whiteSpace: 'nowrap' };
 const td: React.CSSProperties = { padding: '9px 10px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
 const pill = (band: string) => <span style={{ background: (BAND[band] || '#94a3b8') + '26', color: BAND[band] || '#94a3b8', border: '1px solid ' + (BAND[band] || '#94a3b8') + '55', borderRadius: 999, padding: '2px 9px', fontSize: 12 }}>{band}</span>;
-const fmt = (n: number, d = 0) => n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (n: number | null, d = 0) => (n === null ? '–' : n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const n = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - n); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return { year: t.getUTCFullYear(), week: Math.ceil(((+t - +y0) / 86400000 + 1) / 7) }; };
 
 export default function Scorecard({ db }: { db: SupabaseClient }) {
@@ -40,7 +40,8 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
       all.push(...((data || []) as unknown as Row[]));
       if (!data || data.length < 1000) break;
     }
-    setRows(all.map(r => ({ ...r, delivered: +r.delivered, dcr: +r.dcr, dsc_dpmo: +r.dsc_dpmo, lor_dpmo: +r.lor_dpmo, pod: +r.pod, cc: +r.cc, ce: +r.ce, cdf_dpmo: +r.cdf_dpmo, psb: +r.psb })));
+    const n = (v: unknown) => (v === null || v === undefined ? null : +(v as number));
+    setRows(all.map(r => ({ ...r, delivered: +r.delivered, dcr: n(r.dcr), dsc_dpmo: n(r.dsc_dpmo), lor_dpmo: n(r.lor_dpmo), pod: n(r.pod), cc: n(r.cc), ce: +r.ce, cdf_dpmo: n(r.cdf_dpmo), psb: +r.psb })));
     const hs: Hub[] = [];
     for (let from = 0; ; from += 1000) {
       const { data } = await db.from('ops_drivers').select('driver_name,nickname,transporter_id').range(from, from + 999);
@@ -74,6 +75,18 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
   async function upload(file: File) {
     setBusy(true); setMsg('');
     try {
+      if (/\.pdf$/i.test(file.name)) {
+        const fd = new FormData(); fd.append('file', file);
+        const res = await fetch('/api/scorecard-pdf', { method: 'POST', body: fd });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.success) { setMsg('Could not read that PDF: ' + (j.error || res.status)); setBusy(false); return; }
+        const n = parsePaste(j.table).length;
+        if (!n) { setMsg('That PDF has no driver table I can read. It should be Amazon\'s weekly DSP scorecard.'); setBusy(false); return; }
+        setPaste(j.table);
+        if (j.week && j.year) setWk({ week: j.week, year: j.year });
+        setMsg(n + ' drivers read from ' + file.name + (j.week ? ' (week ' + j.week + ', ' + j.year + ')' : '') + '. Check the week and year, then press Save week.');
+        setBusy(false); return;
+      }
       const XLSX = await import('xlsx');
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       let best = '';
@@ -140,9 +153,9 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
       {add && <div style={{ ...box, padding: 14, marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, color: '#cbd5e1', fontSize: 13 }}>
           Week <input type="number" value={wk.week} onChange={e => setWk({ ...wk, week: +e.target.value })} style={{ ...inp, width: 70 }} /> Year <input type="number" value={wk.year} onChange={e => setWk({ ...wk, year: +e.target.value })} style={{ ...inp, width: 80 }} />
-          <input id="sc-file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+          <input id="sc-file" type="file" accept=".pdf,.csv,.tsv,.txt,.xlsx,.xls" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
           <button style={btn(true)} disabled={busy} onClick={() => document.getElementById('sc-file')?.click()}>Upload file</button>
-          <span style={{ color: '#94a3b8' }}>CSV or Excel. Or paste the rows below: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB (a header line is fine).</span>
+          <span style={{ color: '#94a3b8' }}>Amazon's weekly scorecard PDF, or a CSV or Excel file. Or paste the rows below: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB (a header line is fine).</span>
         </div>
         <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={6} placeholder="Paste here…" style={{ ...inp, width: '100%', fontFamily: 'ui-monospace, monospace', boxSizing: 'border-box' }} />
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10 }}>
@@ -165,12 +178,12 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
                 <td style={{ ...td, fontWeight: 600 }}>{fmt(x.s.total, 2)}</td>
                 {showOld && <td style={{ ...td, color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#94a3b8' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
                 <td style={td}>{fmt(x.r.delivered)}</td>
-                <td style={td}>{fmt(x.r.dcr, 2)}%</td><td style={td}>{fmt(x.r.dsc_dpmo)}</td><td style={td}>{fmt(x.r.pod, 2)}%</td><td style={td}>{fmt(x.r.cc, 2)}%</td><td style={td}>{fmt(x.r.ce)}</td><td style={td}>{fmt(x.r.cdf_dpmo)}</td><td style={td}>{fmt(x.r.lor_dpmo)}</td><td style={td}>{fmt(x.r.psb)}</td>
+                <td style={td}>{fmt(x.r.dcr, 2)}{x.r.dcr !== null && '%'}</td><td style={td}>{fmt(x.r.dsc_dpmo)}</td><td style={td}>{fmt(x.r.pod, 2)}{x.r.pod !== null && '%'}</td><td style={td}>{fmt(x.r.cc, 2)}{x.r.cc !== null && '%'}</td><td style={td}>{fmt(x.r.ce)}</td><td style={td}>{fmt(x.r.cdf_dpmo)}</td><td style={td}>{fmt(x.r.lor_dpmo)}</td><td style={td}>{fmt(x.r.psb)}</td>
               </tr>
               {open === x.r.transporter_id && <tr style={{ background: '#ffffff08' }}><td />
                 <td colSpan={showOld ? 13 : 12} style={{ ...td, padding: '10px 10px 14px' }}>
                   <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
-                    {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt(x.s.parts[k] * settings.weights[k], 2)} pts</span></div></div>)}
+                    {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{x.s.parts[k] === null ? <span style={{ color: '#94a3b8' }}>no data (left out)</span> : <>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt((x.s.parts[k] as number) * settings.weights[k], 2)} pts</span></>}</div></div>)}
                   </div>
                 </td></tr>}
             </Fragment>)}

@@ -26,8 +26,9 @@ export const DEFAULTS: Settings = {
   ceZeroAt: 1,
   bands: { fantasticPlus: 92, fantastic: 85, great: 70, fair: 50 },
 };
-export type Raw = { transporter_id: string; delivered: number; dcr: number; dsc_dpmo: number; lor_dpmo: number; pod: number; cc: number; ce: number; cdf_dpmo: number; psb: number };
-export type Scored = { parts: Record<Key, number>; total: number; band: string; oldTotal: number; oldBand: string };
+// A measure Amazon shows as "-" (no data, e.g. very few deliveries) is null: it is left out and the other weights are scaled up to fill the gap.
+export type Raw = { transporter_id: string; delivered: number; dcr: number | null; dsc_dpmo: number | null; lor_dpmo: number | null; pod: number | null; cc: number | null; ce: number; cdf_dpmo: number | null; psb: number };
+export type Scored = { parts: Record<Key, number | null>; total: number; band: string; oldTotal: number; oldBand: string };
 
 // Score one measure: straight line between the four levels. 'old' reproduces the sheet's backwards version for higher-is-better measures.
 function line(x: number, T: number[], N: number[], higher: boolean, old: boolean): number {
@@ -48,15 +49,19 @@ export function bandOf(total: number, b: Settings['bands']): string {
   return t >= b.fantasticPlus ? 'Fantastic Plus' : t >= b.fantastic ? 'Fantastic' : t >= b.great ? 'Great' : t >= b.fair ? 'Fair' : 'Poor';
 }
 export function score(r: Raw, s: Settings): Scored {
-  const val: Record<Key, number> = { dcr: r.dcr, dsc: r.dsc_dpmo, pod: r.pod, cc: r.cc, ce: r.ce, cdf: r.cdf_dpmo, lor: r.lor_dpmo, psb: r.psb };
+  const val: Record<Key, number | null> = { dcr: r.dcr, dsc: r.dsc_dpmo, pod: r.pod, cc: r.cc, ce: r.ce, cdf: r.cdf_dpmo, lor: r.lor_dpmo, psb: r.psb };
+  const wAll = KEYS.reduce((a, k) => a + s.weights[k], 0);
   const run = (old: boolean) => {
-    const parts = {} as Record<Key, number>;
-    let total = 0;
+    const parts = {} as Record<Key, number | null>;
+    let total = 0, wUsed = 0;
     for (const k of KEYS) {
-      parts[k] = k === 'ce' ? (val.ce >= s.ceZeroAt ? 0 : 100) : line(val[k], s.thresholds[k], s.nvalues[k], META[k].higher, old);
-      total += parts[k] * s.weights[k];
+      const x = val[k];
+      if (x === null || x === undefined) { parts[k] = null; continue; }
+      parts[k] = k === 'ce' ? (x >= s.ceZeroAt ? 0 : 100) : line(x, s.thresholds[k], s.nvalues[k], META[k].higher, old);
+      total += (parts[k] as number) * s.weights[k];
+      wUsed += s.weights[k];
     }
-    return { parts, total };
+    return { parts, total: wUsed > 0 ? (total / wUsed) * wAll : 0 };
   };
   const a = run(false), o = run(true);
   return { parts: a.parts, total: a.total, band: bandOf(a.total, s.bands), oldTotal: o.total, oldBand: bandOf(o.total, s.bands) };
@@ -103,12 +108,13 @@ function colOf(h: string): Col | null {
 }
 export function parsePaste(text: string): Raw[] {
   const pct = new Set<Col>(['dcr', 'pod', 'cc']);
-  const num = (v: string | undefined, isPct: boolean) => {
+  const nullable = new Set<Col>(['dcr', 'dsc_dpmo', 'lor_dpmo', 'pod', 'cc', 'cdf_dpmo']);
+  const num = (v: string | undefined, isPct: boolean): number | null => {
     const t = String(v ?? '').trim();
-    if (!t || t === '-' || t === '—') return 0;
+    if (!t || t === '-' || t === '—' || /^n\/?a$/i.test(t)) return null;
     const hasPct = t.includes('%');
     const n = parseFloat(t.replace(/[%,\s]/g, ''));
-    if (!Number.isFinite(n)) return 0;
+    if (!Number.isFinite(n)) return null;
     return isPct && !hasPct && n <= 1 && n > 0 ? Math.round(n * 10000) / 100 : n;
   };
   const out: Raw[] = [];
@@ -123,10 +129,22 @@ export function parsePaste(text: string): Raw[] {
     const id = c[i];
     if (seen.has(id)) continue;
     seen.add(id);
-    const row: Raw = { transporter_id: id, delivered: 0, dcr: 0, dsc_dpmo: 0, lor_dpmo: 0, pod: 0, cc: 0, ce: 0, cdf_dpmo: 0, psb: 0 };
-    if (map) { map.forEach((col, j) => { if (col && col !== 'tid') row[col] = num(c[j], pct.has(col)); }); }
-    else { const v = c.slice(i + 1); ORDER.forEach((col, j) => { row[col] = num(v[j], pct.has(col)); }); }
+    const row: Raw = { transporter_id: id, delivered: 0, dcr: null, dsc_dpmo: null, lor_dpmo: null, pod: null, cc: null, ce: 0, cdf_dpmo: null, psb: 0 };
+    const put = (col: Exclude<Col, 'tid'>, v: string | undefined) => { const n = num(v, pct.has(col)); (row as unknown as Record<string, number | null>)[col] = n === null && !nullable.has(col) ? 0 : n; };
+    if (map) { map.forEach((col, j) => { if (col && col !== 'tid') put(col, c[j]); }); }
+    else { const v = c.slice(i + 1); ORDER.forEach((col, j) => put(col, v[j])); }
     out.push(row);
   }
   return out;
+}
+
+// Amazon's weekly DSP scorecard PDF: the driver table lines look like "1 A17J064WWEHP07 917 99.14% 1091 0 100.00% 100.00% 0 5453 0.00".
+export function pdfTextToTable(text: string): { table: string; week: number | null; year: number | null } {
+  const lines: string[] = [];
+  for (const l of text.split(/\r?\n/)) {
+    const m = /^\s*\d+\s+(A[A-Z0-9]{9,})\s+(.+)$/.exec(l);
+    if (m) lines.push([m[1], ...m[2].trim().split(/\s+/)].join('\t'));
+  }
+  const w = /Week\s+(\d{1,2})\s*-?\s*(20\d{2})/.exec(text.replace(/\s+/g, ' '));
+  return { table: lines.join('\n'), week: w ? +w[1] : null, year: w ? +w[2] : null };
 }
