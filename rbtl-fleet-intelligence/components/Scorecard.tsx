@@ -212,9 +212,9 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
                 <tr className="sc-row" onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff0a', cursor: 'pointer', height: 40 }}>
                   <td style={{ ...td, color: '#64748b' }}>{place}</td>
                   <td style={{ ...td, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 11 }}> · not in hub</span>}{low && <div style={{ color: '#64748b', fontSize: 11, lineHeight: 1.1 }}>Low volume</div>}</td>
-                  <td style={{ ...td, color: colour, fontWeight: 600 }} title={x.s.band}>{SHORT[x.s.band] || x.s.band}</td>
+                  <td style={{ ...td, color: colour, fontWeight: 600 }} >{x.s.band}</td>
                   <td style={{ ...td, textAlign: 'right', color: colour, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(x.s.total, 2)}</td>
-                  {showOld && <td style={{ ...td, textAlign: 'right', color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#64748b' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({SHORT[x.s.oldBand] || x.s.oldBand})</span>}</td>}
+                  {showOld && <td style={{ ...td, textAlign: 'right', color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#64748b' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
                   <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmt(x.r.delivered)}</td>
                   {cell('dcr', x.r.dcr, 2)}{cell('dsc', x.r.dsc_dpmo, 0)}{cell('pod', x.r.pod, 2)}{cell('cc', x.r.cc, 2)}{cell('ce', x.r.ce, 0)}{cell('cdf', x.r.cdf_dpmo, 0)}{cell('lor', x.r.lor_dpmo, 0)}{cell('psb', x.r.psb, 0)}
                 </tr>
