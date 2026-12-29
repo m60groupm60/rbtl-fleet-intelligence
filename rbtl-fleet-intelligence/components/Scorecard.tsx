@@ -82,6 +82,49 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
     el.click(); URL.revokeObjectURL(el.href);
   }
 
+  async function copyImage() {
+    const S = 2, PAD = 24, RH = 40, HH = 36, TOP = 70;
+    const cols: { h: string; w: number; right: boolean }[] = [{ h: '#', w: 40, right: false }, { h: 'Driver', w: 250, right: false }, { h: 'Rank', w: 130, right: false }, { h: 'Score', w: 80, right: true }, { h: 'Delivered', w: 90, right: true }, ...KEYS.map(k => ({ h: k === 'lor' ? 'LoR' : META[k].short, w: 70, right: true }))];
+    const W = cols.reduce((a, c) => a + c.w, 0) + PAD * 2, H = TOP + HH + shown.length * RH + PAD;
+    const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext('2d'); if (!g) { setMsg('Could not make the image in this browser.'); return; }
+    g.scale(S, S);
+    const F = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    g.fillStyle = '#111a2e'; g.fillRect(0, 0, W, H);
+    g.textBaseline = 'middle';
+    g.fillStyle = '#f1f5f9'; g.font = '600 20px ' + F; g.textAlign = 'left'; g.fillText('Driver Scorecard', PAD, 28);
+    g.fillStyle = '#94a3b8'; g.font = '13px ' + F; g.fillText('Week ' + (+sel % 100) + ' · ' + Math.floor(+sel / 100) + (rankF ? ' · ' + rankF : ''), PAD, 52);
+    const colX = (i: number) => PAD + cols.slice(0, i).reduce((a, c) => a + c.w, 0);
+    const put = (t: string, i: number, y: number) => { const c = cols[i]; g.textAlign = c.right ? 'right' : 'left'; g.fillText(t, c.right ? colX(i) + c.w - 12 : colX(i) + 12, y); };
+    g.font = '600 12px ' + F; g.fillStyle = '#94a3b8';
+    cols.forEach((c, i) => put(c.h, i, TOP + HH / 2));
+    g.fillStyle = '#ffffff14'; g.fillRect(PAD, TOP + HH - 1, W - PAD * 2, 1);
+    shown.forEach(({ x, place }, r) => {
+      const y = TOP + HH + r * RH, mid = y + RH / 2, colour = BAND[x.s.band] || '#94a3b8';
+      g.fillStyle = '#ffffff0a'; g.fillRect(PAD, y + RH - 1, W - PAD * 2, 1);
+      g.font = '13px ' + F; g.fillStyle = '#64748b'; put(String(place), 0, mid);
+      let nm = nameOf(x.r.transporter_id); while (nm.length > 3 && g.measureText(nm).width > cols[1].w - 16) nm = nm.slice(0, -2) + '…';
+      if (x.r.delivered < LOW_VOLUME) { g.fillStyle = '#e2e8f0'; put(nm, 1, mid - 6); g.font = '11px ' + F; g.fillStyle = '#64748b'; put('Low volume', 1, mid + 8); g.font = '13px ' + F; } else { g.fillStyle = '#e2e8f0'; put(nm, 1, mid); }
+      g.font = '600 13px ' + F; g.fillStyle = colour; put(x.s.band, 2, mid);
+      g.font = '700 13px ' + F; put(fmt(x.s.total, 2), 3, mid);
+      g.font = '13px ' + F; g.fillStyle = '#e2e8f0'; put(fmt(x.r.delivered), 4, mid);
+      KEYS.forEach((k, j) => {
+        const v = (x.r as unknown as Record<string, number | null>)[META[k].col]; const pt = x.s.parts[k];
+        g.fillStyle = v === null ? '#64748b' : pt !== null && pt < 75 ? '#f87171' : pt !== null && pt < 90 ? '#fbbf24' : v === 0 ? '#64748b' : '#e2e8f0';
+        put(v === null ? '—' : fmt(v, k === 'dcr' || k === 'pod' || k === 'cc' ? 2 : 0), 5 + j, mid);
+      });
+    });
+    const blob: Blob | null = await new Promise(res => cv.toBlob(res, 'image/png'));
+    if (!blob) { setMsg('Could not make the image.'); return; }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      setMsg('Image copied. Paste it where you need it.');
+    } catch {
+      const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = 'scorecard-week-' + (+sel % 100) + '.png'; el.click(); URL.revokeObjectURL(el.href);
+      setMsg('Your browser would not copy the image, so it has been downloaded instead.');
+    }
+  }
+
   async function save() {
     const rowsIn = parsePaste(paste);
     if (!rowsIn.length) { setMsg('Nothing readable in the pasted text. Each driver line must start with (or contain) the Transporter ID.'); return; }
@@ -194,6 +237,7 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
           {Object.keys(BAND).map(b => <option key={b} value={b}>{b}</option>)}
         </select>
         <button style={btn(hideLow)} onClick={() => setHideLow(!hideLow)}>Hide low volume</button>
+        <button style={btn()} onClick={() => void copyImage()} disabled={!shown.length} title="Copy the table as a picture you can paste">Copy image</button>
         <button style={btn()} onClick={download} disabled={!shown.length} title="Download this list as a CSV file">Download</button>
         <span style={{ color: '#64748b', fontSize: 12 }}>{cur.length ? 'Showing ' + shown.length + ' of ' + cur.length + ' · average ' + fmt(cur.reduce((a, y) => a + y.s.total, 0) / cur.length, 1) : ''}</span>
       </div>
