@@ -5,13 +5,15 @@ import { DEFAULTS, KEYS, META, mergeSettings, parsePaste, problems, score, type 
 
 type Row = Raw & { year: number; week: number };
 type Hub = { driver_name: string; nickname: string | null; transporter_id: string | null };
+// Drivers with fewer deliveries than this in the week are shown below the ranked drivers, so a handful of parcels cannot top the table.
+const LOW_VOLUME = 100;
 const BAND: Record<string, string> = { 'Fantastic Plus': '#34d399', Fantastic: '#2dd4bf', Great: '#60a5fa', Fair: '#fbbf24', Poor: '#f87171' };
 const SHORT: Record<string, string> = { 'Fantastic Plus': 'F+', Fantastic: 'F', Great: 'G', Fair: 'Fair', Poor: 'Poor' };
 const box: React.CSSProperties = { background: '#ffffff0d', border: '1px solid #ffffff14', borderRadius: 12 };
 const inp: React.CSSProperties = { background: '#0b1220', border: '1px solid #ffffff24', color: '#e2e8f0', borderRadius: 8, padding: '6px 8px', fontSize: 13, width: 86 };
 const btn = (on = false, danger = false): React.CSSProperties => ({ border: '1px solid ' + (danger ? '#f8717166' : '#ffffff24'), background: on ? '#ffffff1f' : 'transparent', color: danger ? '#fca5a5' : on ? '#fff' : '#cbd5e1', padding: '7px 13px', borderRadius: 8, cursor: 'pointer', fontSize: 13 });
-const th: React.CSSProperties = { textAlign: 'left', padding: '9px 10px', fontSize: 12, color: '#94a3b8', fontWeight: 600, whiteSpace: 'nowrap' };
-const td: React.CSSProperties = { padding: '9px 10px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '10px 12px', fontSize: 12, color: '#94a3b8', fontWeight: 600, whiteSpace: 'nowrap' };
+const td: React.CSSProperties = { padding: '8px 12px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
 const pill = (band: string) => <span style={{ background: (BAND[band] || '#94a3b8') + '26', color: BAND[band] || '#94a3b8', border: '1px solid ' + (BAND[band] || '#94a3b8') + '55', borderRadius: 999, padding: '2px 9px', fontSize: 12 }}>{band}</span>;
 const fmt = (n: number | null, d = 0) => (n === null ? '–' : n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const n = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - n); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return { year: t.getUTCFullYear(), week: Math.ceil(((+t - +y0) / 86400000 + 1) / 7) }; };
@@ -61,7 +63,7 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
   const byTid = useMemo(() => { const m = new Map<string, Hub>(); for (const h of hub) if (h.transporter_id) m.set(h.transporter_id.trim().toLowerCase(), h); return m; }, [hub]);
   const nameOf = (tid: string) => byTid.get(tid.toLowerCase())?.driver_name || tid;
   const scored = useMemo(() => rows.map(r => ({ r, s: score(r, settings) })), [rows, settings]);
-  const cur = useMemo(() => scored.filter(x => String(x.r.year * 100 + x.r.week) === sel).sort((a, b) => b.s.total - a.s.total), [scored, sel]);
+  const cur = useMemo(() => scored.filter(x => String(x.r.year * 100 + x.r.week) === sel).sort((a, b) => Number(a.r.delivered < LOW_VOLUME) - Number(b.r.delivered < LOW_VOLUME) || b.s.total - a.s.total), [scored, sel]);
   const counts = useMemo(() => { const c: Record<string, number> = {}; for (const x of cur) c[x.s.band] = (c[x.s.band] || 0) + 1; return c; }, [cur]);
 
   async function save() {
@@ -144,7 +146,7 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
           {!weeks.length && <option value="">No weeks yet</option>}
           {weeks.map(w => <option key={w} value={w}>{wkLabel(w)}</option>)}
         </select>
-        {Object.keys(BAND).map(b => counts[b] ? <span key={b} style={{ fontSize: 13, color: '#cbd5e1' }}>{pill(b)} {counts[b]}</span> : null)}
+        {Object.keys(BAND).map(b => counts[b] ? <span key={b} style={{ fontSize: 13, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: BAND[b] }} />{b} <b style={{ color: '#fff' }}>{counts[b]}</b></span> : null)}
         <span style={{ flex: 1 }} />
         <label style={{ fontSize: 13, color: '#94a3b8', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showOld} onChange={e => setShowOld(e.target.checked)} />Also show the old sheet score</label>
         <button style={btn(add)} onClick={() => setAdd(!add)}>+ Add a week</button>
@@ -166,28 +168,34 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
       <div style={{ ...box, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr style={{ background: '#ffffff0a' }}>
-            <th style={th}>#</th><th style={th}>Driver</th><th style={th}>Rank</th><th style={th}>Score</th>{showOld && <th style={th}>Old sheet</th>}<th style={th}>Delivered</th>
-            {KEYS.map(k => <th key={k} style={th} title={META[k].label}>{META[k].short}</th>)}
+            <th style={{ ...th, width: 36 }}>#</th><th style={th}>Driver</th><th style={th}>Rank</th><th style={{ ...th, minWidth: 120 }}>Score</th>{showOld && <th style={th}>Old sheet</th>}<th style={{ ...th, textAlign: 'right' }}>Delivered</th>
+            {KEYS.map(k => <th key={k} style={{ ...th, textAlign: 'right' }} title={META[k].label}>{META[k].short}{META[k].unit === '%' ? ' %' : ''}</th>)}
           </tr></thead>
           <tbody>
-            {cur.map((x, i) => <Fragment key={x.r.transporter_id}>
-              <tr onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff10', cursor: 'pointer' }}>
-                <td style={{ ...td, color: '#94a3b8' }}>{i + 1}</td>
-                <td style={td}>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 12 }}> · not in hub</span>}</td>
-                <td style={td}>{pill(x.s.band)}</td>
-                <td style={{ ...td, fontWeight: 600 }}>{fmt(x.s.total, 2)}</td>
-                {showOld && <td style={{ ...td, color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#94a3b8' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
-                <td style={td}>{fmt(x.r.delivered)}</td>
-                <td style={td}>{fmt(x.r.dcr, 2)}{x.r.dcr !== null && '%'}</td><td style={td}>{fmt(x.r.dsc_dpmo)}</td><td style={td}>{fmt(x.r.pod, 2)}{x.r.pod !== null && '%'}</td><td style={td}>{fmt(x.r.cc, 2)}{x.r.cc !== null && '%'}</td><td style={td}>{fmt(x.r.ce)}</td><td style={td}>{fmt(x.r.cdf_dpmo)}</td><td style={td}>{fmt(x.r.lor_dpmo)}</td><td style={td}>{fmt(x.r.psb)}</td>
-              </tr>
-              {open === x.r.transporter_id && <tr style={{ background: '#ffffff08' }}><td />
-                <td colSpan={showOld ? 13 : 12} style={{ ...td, padding: '10px 10px 14px' }}>
-                  <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
-                    {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{x.s.parts[k] === null ? <span style={{ color: '#94a3b8' }}>no data (left out)</span> : <>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt((x.s.parts[k] as number) * settings.weights[k], 2)} pts</span></>}</div></div>)}
-                  </div>
-                </td></tr>}
-            </Fragment>)}
-            {!cur.length && <tr><td colSpan={13} style={{ ...td, color: '#94a3b8', padding: 24 }}>{weeks.length ? 'Pick a week above.' : 'No scorecards yet. Use “+ Add a week” and paste the scorecard rows.'}</td></tr>}
+            {cur.map((x, i) => {
+              const low = x.r.delivered < LOW_VOLUME;
+              const place = low ? '–' : String(cur.slice(0, i + 1).filter(y => y.r.delivered >= LOW_VOLUME).length);
+              const colour = BAND[x.s.band] || '#94a3b8';
+              const cell = (k: Key, text: string) => { const p = x.s.parts[k]; return <td key={k} style={{ ...td, textAlign: 'right', color: p === null ? '#64748b' : p >= 90 ? '#cbd5e1' : p >= 75 ? '#fbbf24' : '#f87171' }}>{text}</td>; };
+              return <Fragment key={x.r.transporter_id}>
+                <tr onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff0d', cursor: 'pointer', opacity: low ? 0.6 : 1 }}>
+                  <td style={{ ...td, color: '#64748b' }}>{place}</td>
+                  <td style={{ ...td, fontWeight: 500 }}>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 12, fontWeight: 400 }}> · not in hub</span>}{low && <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 400 }}> · low volume</span>}</td>
+                  <td style={td}><span style={{ color: colour, display: 'inline-flex', alignItems: 'center', gap: 7 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: colour }} />{x.s.band}</span></td>
+                  <td style={td}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><b style={{ minWidth: 46, fontVariantNumeric: 'tabular-nums' }}>{fmt(x.s.total, 2)}</b><div style={{ flex: 1, height: 4, background: '#ffffff14', borderRadius: 99, minWidth: 50 }}><div style={{ width: Math.max(0, Math.min(100, x.s.total)) + '%', height: '100%', background: colour, borderRadius: 99 }} /></div></div></td>
+                  {showOld && <td style={{ ...td, color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#64748b' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
+                  <td style={{ ...td, textAlign: 'right', color: '#94a3b8' }}>{fmt(x.r.delivered)}</td>
+                  {cell('dcr', fmt(x.r.dcr, 2))}{cell('dsc', fmt(x.r.dsc_dpmo))}{cell('pod', fmt(x.r.pod, 2))}{cell('cc', fmt(x.r.cc, 2))}{cell('ce', fmt(x.r.ce))}{cell('cdf', fmt(x.r.cdf_dpmo))}{cell('lor', fmt(x.r.lor_dpmo))}{cell('psb', fmt(x.r.psb))}
+                </tr>
+                {open === x.r.transporter_id && <tr style={{ background: '#ffffff08' }}><td />
+                  <td colSpan={showOld ? 13 : 12} style={{ ...td, padding: '10px 10px 14px' }}>
+                    <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
+                      {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{x.s.parts[k] === null ? <span style={{ color: '#94a3b8' }}>no data (left out)</span> : <>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt((x.s.parts[k] as number) * settings.weights[k], 2)} pts</span></>}</div></div>)}
+                    </div>
+                  </td></tr>}
+              </Fragment>;
+            })}
+            {!cur.length && <tr><td colSpan={13} style={{ ...td, color: '#94a3b8', padding: 24 }}>{weeks.length ? 'Pick a week above.' : 'No scorecards yet. Use “+ Add a week” and upload the scorecard.'}</td></tr>}
           </tbody>
         </table>
       </div>
