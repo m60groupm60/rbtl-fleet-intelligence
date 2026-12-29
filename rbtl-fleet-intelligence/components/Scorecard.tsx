@@ -1,0 +1,207 @@
+'use client';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { DEFAULTS, KEYS, META, mergeSettings, parsePaste, problems, score, type Key, type Raw, type Settings } from '../lib/scorecard';
+
+type Row = Raw & { year: number; week: number };
+type Hub = { driver_name: string; nickname: string | null; transporter_id: string | null };
+const BAND: Record<string, string> = { 'Fantastic Plus': '#34d399', Fantastic: '#2dd4bf', Great: '#60a5fa', Fair: '#fbbf24', Poor: '#f87171' };
+const SHORT: Record<string, string> = { 'Fantastic Plus': 'F+', Fantastic: 'F', Great: 'G', Fair: 'Fair', Poor: 'Poor' };
+const box: React.CSSProperties = { background: '#ffffff0d', border: '1px solid #ffffff14', borderRadius: 12 };
+const inp: React.CSSProperties = { background: '#0b1220', border: '1px solid #ffffff24', color: '#e2e8f0', borderRadius: 8, padding: '6px 8px', fontSize: 13, width: 86 };
+const btn = (on = false, danger = false): React.CSSProperties => ({ border: '1px solid ' + (danger ? '#f8717166' : '#ffffff24'), background: on ? '#ffffff1f' : 'transparent', color: danger ? '#fca5a5' : on ? '#fff' : '#cbd5e1', padding: '7px 13px', borderRadius: 8, cursor: 'pointer', fontSize: 13 });
+const th: React.CSSProperties = { textAlign: 'left', padding: '9px 10px', fontSize: 12, color: '#94a3b8', fontWeight: 600, whiteSpace: 'nowrap' };
+const td: React.CSSProperties = { padding: '9px 10px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
+const pill = (band: string) => <span style={{ background: (BAND[band] || '#94a3b8') + '26', color: BAND[band] || '#94a3b8', border: '1px solid ' + (BAND[band] || '#94a3b8') + '55', borderRadius: 999, padding: '2px 9px', fontSize: 12 }}>{band}</span>;
+const fmt = (n: number, d = 0) => n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const n = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - n); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return { year: t.getUTCFullYear(), week: Math.ceil(((+t - +y0) / 86400000 + 1) / 7) }; };
+
+export default function Scorecard({ db }: { db: SupabaseClient }) {
+  const [view, setView] = useState<'week' | 'trend' | 'levels'>('week');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [hub, setHub] = useState<Hub[]>([]);
+  const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [draft, setDraft] = useState<Settings>(DEFAULTS);
+  const [sel, setSel] = useState('');
+  const [open, setOpen] = useState('');
+  const [showOld, setShowOld] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [add, setAdd] = useState(false);
+  const [paste, setPaste] = useState('');
+  const [wk, setWk] = useState(() => isoWeek(new Date(Date.now() - 7 * 86400000)));
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    const all: Row[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await db.from('scorecard_results').select('*').order('year').order('week').range(from, from + 999);
+      if (error) { setMsg(/relation|does not exist|scorecard_results/i.test(error.message) ? 'Run supabase/19_scorecard.sql in the Supabase SQL editor first.' : error.message); setBusy(false); return; }
+      all.push(...((data || []) as unknown as Row[]));
+      if (!data || data.length < 1000) break;
+    }
+    setRows(all.map(r => ({ ...r, delivered: +r.delivered, dcr: +r.dcr, dsc_dpmo: +r.dsc_dpmo, lor_dpmo: +r.lor_dpmo, pod: +r.pod, cc: +r.cc, ce: +r.ce, cdf_dpmo: +r.cdf_dpmo, psb: +r.psb })));
+    const hs: Hub[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from('ops_drivers').select('driver_name,nickname,transporter_id').range(from, from + 999);
+      hs.push(...((data || []) as unknown as Hub[]));
+      if (!data || data.length < 1000) break;
+    }
+    setHub(hs);
+    const { data: st } = await db.from('scorecard_settings').select('settings').eq('id', 1).maybeSingle();
+    const m = mergeSettings((st?.settings as Partial<Settings>) || null);
+    setSettings(m); setDraft(m);
+    setBusy(false);
+  }, [db]);
+  useEffect(() => { load(); }, [load]);
+
+  const weeks = useMemo(() => [...new Set(rows.map(r => r.year * 100 + r.week))].sort((a, b) => b - a), [rows]);
+  useEffect(() => { if (!sel && weeks.length) setSel(String(weeks[0])); }, [weeks, sel]);
+  const byTid = useMemo(() => { const m = new Map<string, Hub>(); for (const h of hub) if (h.transporter_id) m.set(h.transporter_id.trim().toLowerCase(), h); return m; }, [hub]);
+  const nameOf = (tid: string) => byTid.get(tid.toLowerCase())?.driver_name || tid;
+  const scored = useMemo(() => rows.map(r => ({ r, s: score(r, settings) })), [rows, settings]);
+  const cur = useMemo(() => scored.filter(x => String(x.r.year * 100 + x.r.week) === sel).sort((a, b) => b.s.total - a.s.total), [scored, sel]);
+  const counts = useMemo(() => { const c: Record<string, number> = {}; for (const x of cur) c[x.s.band] = (c[x.s.band] || 0) + 1; return c; }, [cur]);
+
+  async function save() {
+    const rowsIn = parsePaste(paste);
+    if (!rowsIn.length) { setMsg('Nothing readable in the pasted text. Each driver line must start with (or contain) the Transporter ID.'); return; }
+    setBusy(true);
+    const { error } = await db.from('scorecard_results').upsert(rowsIn.map(r => ({ ...r, year: wk.year, week: wk.week, updated_at: new Date().toISOString() })), { onConflict: 'year,week,transporter_id' });
+    if (error) setMsg(error.message); else { setMsg('Saved ' + rowsIn.length + ' drivers for week ' + wk.week + ', ' + wk.year + '.'); setPaste(''); setAdd(false); setSel(String(wk.year * 100 + wk.week)); await load(); }
+    setBusy(false);
+  }
+  async function delWeek() {
+    if (!sel || !confirm('Delete every driver row for week ' + (+sel % 100) + ' of ' + Math.floor(+sel / 100) + '? This cannot be undone.')) return;
+    const { error } = await db.from('scorecard_results').delete().eq('year', Math.floor(+sel / 100)).eq('week', +sel % 100);
+    if (error) setMsg(error.message); else { setSel(''); setMsg('Week deleted.'); await load(); }
+  }
+  const issues = problems(draft);
+  const changed = JSON.stringify(draft) !== JSON.stringify(settings);
+  async function saveLevels() {
+    if (issues.length) return;
+    setBusy(true);
+    const { error } = await db.from('scorecard_settings').upsert({ id: 1, settings: draft, updated_at: new Date().toISOString() });
+    if (error) setMsg(/relation|does not exist/i.test(error.message) ? 'Run supabase/19_scorecard.sql in the Supabase SQL editor first.' : error.message); else { setSettings(draft); setMsg('Saved. Every week has been recalculated with the new levels.'); }
+    setBusy(false);
+  }
+  const num = (v: string) => (v.trim() === '' ? NaN : Number(v));
+  const setT = (k: Exclude<Key, 'ce'>, which: 'thresholds' | 'nvalues', i: number, v: string) => setDraft(d => { const c = JSON.parse(JSON.stringify(d)) as Settings; c[which][k][i] = num(v); return c; });
+
+  const tab = (k: typeof view, label: string) => <button key={k} onClick={() => setView(k)} style={{ border: 0, background: view === k ? '#ffffff1f' : 'transparent', color: view === k ? '#fff' : '#94a3b8', padding: '8px 14px', borderRadius: 9, cursor: 'pointer', fontSize: 14 }}>{label}</button>;
+  const wkLabel = (v: number) => 'Week ' + (v % 100) + ' · ' + Math.floor(v / 100);
+
+  // ---- weekly trend (last 12 weeks)
+  const trend = useMemo(() => {
+    const last = weeks.slice(0, 12).reverse();
+    const ids = [...new Set(scored.filter(x => last.includes(x.r.year * 100 + x.r.week)).map(x => x.r.transporter_id))];
+    const grid = ids.map(id => ({ id, cells: last.map(w => scored.find(x => x.r.transporter_id === id && x.r.year * 100 + x.r.week === w)?.s || null) })).sort((a, b) => nameOf(a.id).localeCompare(nameOf(b.id)));
+    return { last, grid };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scored, weeks, byTid]);
+
+  return <section>
+    <div style={{ display: 'flex', gap: 6, margin: '0 0 14px', alignItems: 'center', flexWrap: 'wrap' }}>
+      {tab('week', 'Weekly scorecard')}{tab('trend', 'Trend')}{tab('levels', 'Thresholds & weights')}
+      <span style={{ flex: 1 }} />
+      {busy && <span style={{ color: '#94a3b8', fontSize: 13 }}>Working…</span>}
+    </div>
+    {msg && <div style={{ ...box, padding: '10px 14px', marginBottom: 12, color: '#e2e8f0', fontSize: 14, display: 'flex', justifyContent: 'space-between' }}><span>{msg}</span><button onClick={() => setMsg('')} style={{ ...btn(), padding: '2px 10px' }}>OK</button></div>}
+
+    {view === 'week' && <>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+        <select value={sel} onChange={e => setSel(e.target.value)} style={{ ...inp, width: 170 }}>
+          {!weeks.length && <option value="">No weeks yet</option>}
+          {weeks.map(w => <option key={w} value={w}>{wkLabel(w)}</option>)}
+        </select>
+        {Object.keys(BAND).map(b => counts[b] ? <span key={b} style={{ fontSize: 13, color: '#cbd5e1' }}>{pill(b)} {counts[b]}</span> : null)}
+        <span style={{ flex: 1 }} />
+        <label style={{ fontSize: 13, color: '#94a3b8', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showOld} onChange={e => setShowOld(e.target.checked)} />Also show the old sheet score</label>
+        <button style={btn(add)} onClick={() => setAdd(!add)}>+ Add a week</button>
+        {sel && <button style={btn(false, true)} onClick={delWeek}>Delete week</button>}
+      </div>
+      {add && <div style={{ ...box, padding: 14, marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, color: '#cbd5e1', fontSize: 13 }}>
+          Week <input type="number" value={wk.week} onChange={e => setWk({ ...wk, week: +e.target.value })} style={{ ...inp, width: 70 }} /> Year <input type="number" value={wk.year} onChange={e => setWk({ ...wk, year: +e.target.value })} style={{ ...inp, width: 80 }} />
+          <span style={{ color: '#94a3b8' }}>Paste the scorecard rows below, in the same order as your sheet: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB.</span>
+        </div>
+        <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={6} placeholder="Paste here…" style={{ ...inp, width: '100%', fontFamily: 'ui-monospace, monospace', boxSizing: 'border-box' }} />
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10 }}>
+          <button style={btn(true)} onClick={save} disabled={busy || !paste.trim()}>Save week</button>
+          <span style={{ color: '#94a3b8', fontSize: 13 }}>{paste.trim() ? parsePaste(paste).length + ' drivers found' : 'Saving a week that already exists replaces it.'}</span>
+        </div>
+      </div>}
+      <div style={{ ...box, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr style={{ background: '#ffffff0a' }}>
+            <th style={th}>#</th><th style={th}>Driver</th><th style={th}>Rank</th><th style={th}>Score</th>{showOld && <th style={th}>Old sheet</th>}<th style={th}>Delivered</th>
+            {KEYS.map(k => <th key={k} style={th} title={META[k].label}>{META[k].short}</th>)}
+          </tr></thead>
+          <tbody>
+            {cur.map((x, i) => <Fragment key={x.r.transporter_id}>
+              <tr onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff10', cursor: 'pointer' }}>
+                <td style={{ ...td, color: '#94a3b8' }}>{i + 1}</td>
+                <td style={td}>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 12 }}> · not in hub</span>}</td>
+                <td style={td}>{pill(x.s.band)}</td>
+                <td style={{ ...td, fontWeight: 600 }}>{fmt(x.s.total, 2)}</td>
+                {showOld && <td style={{ ...td, color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#94a3b8' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
+                <td style={td}>{fmt(x.r.delivered)}</td>
+                <td style={td}>{fmt(x.r.dcr, 2)}%</td><td style={td}>{fmt(x.r.dsc_dpmo)}</td><td style={td}>{fmt(x.r.pod, 2)}%</td><td style={td}>{fmt(x.r.cc, 2)}%</td><td style={td}>{fmt(x.r.ce)}</td><td style={td}>{fmt(x.r.cdf_dpmo)}</td><td style={td}>{fmt(x.r.lor_dpmo)}</td><td style={td}>{fmt(x.r.psb)}</td>
+              </tr>
+              {open === x.r.transporter_id && <tr style={{ background: '#ffffff08' }}><td />
+                <td colSpan={showOld ? 13 : 12} style={{ ...td, padding: '10px 10px 14px' }}>
+                  <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
+                    {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt(x.s.parts[k] * settings.weights[k], 2)} pts</span></div></div>)}
+                  </div>
+                </td></tr>}
+            </Fragment>)}
+            {!cur.length && <tr><td colSpan={13} style={{ ...td, color: '#94a3b8', padding: 24 }}>{weeks.length ? 'Pick a week above.' : 'No scorecards yet. Use “+ Add a week” and paste the scorecard rows.'}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>}
+
+    {view === 'trend' && <div style={{ ...box, overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr style={{ background: '#ffffff0a' }}><th style={th}>Driver</th>{trend.last.map(w => <th key={w} style={th}>Wk {w % 100}</th>)}</tr></thead>
+        <tbody>
+          {trend.grid.map(g => <tr key={g.id} style={{ borderTop: '1px solid #ffffff10' }}>
+            <td style={td}>{nameOf(g.id)}</td>
+            {g.cells.map((c, i) => <td key={i} style={td} title={c ? c.band + ' · ' + fmt(c.total, 2) : ''}>{c ? <span style={{ color: BAND[c.band], fontWeight: 600 }}>{SHORT[c.band]} <span style={{ color: '#94a3b8', fontWeight: 400, fontSize: 12 }}>{fmt(c.total, 0)}</span></span> : <span style={{ color: '#475569' }}>–</span>}</td>)}
+          </tr>)}
+          {!trend.grid.length && <tr><td style={{ ...td, color: '#94a3b8', padding: 24 }}>No weeks yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>}
+
+    {view === 'levels' && <div>
+      <p style={{ color: '#94a3b8', fontSize: 13, margin: '0 0 12px', maxWidth: 760 }}>Each measure has four levels. A driver at level 1 or better scores the level 1 score; between two levels the score is worked out on a straight line; worse than level 4 scores 0. Saving recalculates every week.</p>
+      <div style={{ ...box, overflowX: 'auto', marginBottom: 14 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr style={{ background: '#ffffff0a' }}><th style={th}>Measure</th><th style={th}>Weight %</th>{[1, 2, 3, 4].map(i => <th key={'t' + i} style={th}>Level {i}</th>)}{[1, 2, 3, 4].map(i => <th key={'n' + i} style={th}>Score {i}</th>)}</tr></thead>
+          <tbody>
+            {KEYS.map(k => <tr key={k} style={{ borderTop: '1px solid #ffffff10' }}>
+              <td style={td}>{META[k].label}<div style={{ fontSize: 12, color: '#94a3b8' }}>{k === 'ce' ? 'any escalation scores 0' : META[k].higher ? 'higher is better (%)' : 'lower is better'}</div></td>
+              <td style={td}><input style={{ ...inp, width: 64 }} value={Number.isFinite(draft.weights[k]) ? +(draft.weights[k] * 100).toFixed(2) : ''} onChange={e => setDraft(d => ({ ...d, weights: { ...d.weights, [k]: num(e.target.value) / 100 } }))} /></td>
+              {k === 'ce'
+                ? <><td style={td} colSpan={4}>Scores 0 when escalations are <input style={{ ...inp, width: 56 }} value={draft.ceZeroAt} onChange={e => setDraft(d => ({ ...d, ceZeroAt: num(e.target.value) }))} /> or more, otherwise 100</td><td colSpan={4} /></>
+                : <>{[0, 1, 2, 3].map(i => <td key={'t' + i} style={td}><input style={inp} value={Number.isFinite(draft.thresholds[k][i]) ? draft.thresholds[k][i] : ''} onChange={e => setT(k, 'thresholds', i, e.target.value)} /></td>)}
+                  {[0, 1, 2, 3].map(i => <td key={'n' + i} style={td}><input style={{ ...inp, width: 64 }} value={Number.isFinite(draft.nvalues[k][i]) ? draft.nvalues[k][i] : ''} onChange={e => setT(k, 'nvalues', i, e.target.value)} /></td>)}</>}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ ...box, padding: 14, marginBottom: 14, display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', color: '#cbd5e1', fontSize: 13 }}>
+        <b style={{ color: '#fff' }}>Rank bands (total score at least)</b>
+        {([['fantasticPlus', 'Fantastic Plus'], ['fantastic', 'Fantastic'], ['great', 'Great'], ['fair', 'Fair']] as const).map(([k, l]) => <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{pill(l)}<input style={{ ...inp, width: 64 }} value={Number.isFinite(draft.bands[k]) ? draft.bands[k] : ''} onChange={e => setDraft(d => ({ ...d, bands: { ...d.bands, [k]: num(e.target.value) } }))} /></label>)}
+        <span style={{ color: '#94a3b8' }}>Below Fair is Poor. Weights total {(KEYS.reduce((a, k) => a + (Number(draft.weights[k]) || 0), 0) * 100).toFixed(1)}%.</span>
+      </div>
+      {issues.length > 0 && <div style={{ ...box, padding: '10px 14px', marginBottom: 12, borderColor: '#f8717155', color: '#fca5a5', fontSize: 13 }}>{issues.map(p => <div key={p}>{p}</div>)}</div>}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button style={btn(true)} disabled={busy || !!issues.length || !changed} onClick={saveLevels}>Save changes</button>
+        <button style={btn()} disabled={!changed} onClick={() => setDraft(settings)}>Undo edits</button>
+        <button style={btn()} onClick={() => setDraft(JSON.parse(JSON.stringify(DEFAULTS)))}>Reset to the sheet&apos;s values</button>
+      </div>
+    </div>}
+  </section>;
+}
