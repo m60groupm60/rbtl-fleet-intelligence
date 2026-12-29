@@ -100,6 +100,32 @@ export default function Availability({ db }: { db: SupabaseClient }) {
     } catch (e) { setError(errText(e)); setBusy(false); }
   }
 
+  async function requestOne(d: Driver) {
+    if (busy) return;
+    if (!hasNumber(d)) { setError(d.driver_name + ' has no mobile number, so a WhatsApp request cannot be sent. Add one in Driver Details first.'); return; }
+    if (!window.confirm(`Send ${d.driver_name} a WhatsApp request for the days they can work in ${monthTitle(month)}? It is sent from the server within about 5 minutes.`)) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error: err } = await db.from('availability_requests').insert({ driver_id: String(d.id), month });
+      if (err) throw err;
+      setMessage('Request queued for ' + d.driver_name + '. It will be sent within about 5 minutes.');
+      await load();
+    } catch (e) { setError(errText(e)); setBusy(false); }
+  }
+
+  async function remindOne(d: Driver) {
+    const r = reqOf(d.id);
+    if (!r || busy) return;
+    if (!window.confirm(`Send ${d.driver_name} a reminder to submit their days for ${monthTitle(month)}?`)) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error: err } = await db.from('availability_requests').update({ remind_requested: true }).eq('id', r.id);
+      if (err) throw err;
+      setMessage('Reminder queued for ' + d.driver_name + '. It will be sent within about 5 minutes.');
+      await load();
+    } catch (e) { setError(errText(e)); setBusy(false); }
+  }
+
   async function copyLink(d: Driver) {
     const r = reqOf(d.id);
     if (!r) return;
@@ -178,7 +204,7 @@ export default function Availability({ db }: { db: SupabaseClient }) {
                     <td><b>{d.driver_name}</b>{!hasNumber(d) && <span style={{ color: '#d97706' }}> · no mobile</span>}</td>
                     <td style={{ color: st.color, fontWeight: 700 }}>{st.text}</td>
                     <td>{set ? `${set.size} of ${total}` : '—'}</td>
-                    <td><div style={{ display: 'flex', gap: 6 }}><button disabled={busy} onClick={() => openEdit(d)}>Edit days</button>{r && <button disabled={busy} onClick={() => void copyLink(d)}>Copy link</button>}</div></td>
+                    <td><div style={{ display: 'flex', gap: 6 }}>{!r && <button className="av-primary" disabled={busy} onClick={() => void requestOne(d)}>Request days</button>}{r && r.sent_at && !r.submitted_at && !r.send_error && !r.remind_requested && <button disabled={busy} onClick={() => void remindOne(d)}>Remind</button>}<button disabled={busy} onClick={() => openEdit(d)}>Edit days</button>{r && <button disabled={busy} onClick={() => void copyLink(d)}>Copy link</button>}</div></td>
                   </tr>
                 );
               })}
