@@ -71,6 +71,23 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
     if (error) setMsg(error.message); else { setMsg('Saved ' + rowsIn.length + ' drivers for week ' + wk.week + ', ' + wk.year + '.'); setPaste(''); setAdd(false); setSel(String(wk.year * 100 + wk.week)); await load(); }
     setBusy(false);
   }
+  async function upload(file: File) {
+    setBusy(true); setMsg('');
+    try {
+      const XLSX = await import('xlsx');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      let best = '';
+      for (const name of wb.SheetNames) {
+        const rowsIn = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+        const text = rowsIn.map(r => r.join('\t')).join('\n');
+        if (parsePaste(text).length > parsePaste(best).length) best = text;
+      }
+      const n = parsePaste(best).length;
+      if (!n) { setMsg('I could not find any drivers in that file. It needs a Transporter ID column and the scorecard columns (a CSV or Excel file). If it is a PDF, open it and copy the table instead.'); }
+      else { setPaste(best); const m = /(?:week|wk)[\s_-]*(\d{1,2})/i.exec(file.name); if (m && +m[1] >= 1 && +m[1] <= 53) setWk(w => ({ ...w, week: +m[1] })); setMsg(n + ' drivers read from ' + file.name + '. Check the week and year, then press Save week.'); }
+    } catch (e) { setMsg('Could not read that file: ' + (e instanceof Error ? e.message : String(e))); }
+    setBusy(false);
+  }
   async function delWeek() {
     if (!sel || !confirm('Delete every driver row for week ' + (+sel % 100) + ' of ' + Math.floor(+sel / 100) + '? This cannot be undone.')) return;
     const { error } = await db.from('scorecard_results').delete().eq('year', Math.floor(+sel / 100)).eq('week', +sel % 100);
@@ -123,7 +140,9 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
       {add && <div style={{ ...box, padding: 14, marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, color: '#cbd5e1', fontSize: 13 }}>
           Week <input type="number" value={wk.week} onChange={e => setWk({ ...wk, week: +e.target.value })} style={{ ...inp, width: 70 }} /> Year <input type="number" value={wk.year} onChange={e => setWk({ ...wk, year: +e.target.value })} style={{ ...inp, width: 80 }} />
-          <span style={{ color: '#94a3b8' }}>Paste the scorecard rows below, in the same order as your sheet: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB.</span>
+          <input id="sc-file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+          <button style={btn(true)} disabled={busy} onClick={() => document.getElementById('sc-file')?.click()}>Upload file</button>
+          <span style={{ color: '#94a3b8' }}>CSV or Excel. Or paste the rows below: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB (a header line is fine).</span>
         </div>
         <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={6} placeholder="Paste here…" style={{ ...inp, width: '100%', fontFamily: 'ui-monospace, monospace', boxSizing: 'border-box' }} />
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10 }}>

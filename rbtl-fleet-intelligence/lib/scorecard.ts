@@ -82,27 +82,51 @@ export function problems(s: Settings): string[] {
   if (!(b.fantasticPlus > b.fantastic && b.fantastic > b.great && b.great > b.fair)) out.push('Rank bands must go down from Fantastic Plus to Fair');
   return out;
 }
-// Reads a scorecard pasted from Amazon (or copied from the sheet's paste area): Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB.
+// Reads a scorecard pasted from Amazon, or read from an uploaded file. If there is a header line (Transporter ID, Delivered, DCR, ...) the columns are found by name;
+// otherwise they are taken in the sheet's order: Transporter ID, Delivered, DCR, DSC DPMO, LOR DPMO, POD, CC, CE, CDF DPMO, PSB.
+type Col = 'tid' | 'delivered' | 'dcr' | 'dsc_dpmo' | 'lor_dpmo' | 'pod' | 'cc' | 'ce' | 'cdf_dpmo' | 'psb';
+const ORDER: Exclude<Col, 'tid'>[] = ['delivered', 'dcr', 'dsc_dpmo', 'lor_dpmo', 'pod', 'cc', 'ce', 'cdf_dpmo', 'psb'];
+function colOf(h: string): Col | null {
+  const n = h.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!n) return null;
+  if (n.startsWith('transporter') || n === 'tpid') return 'tid';
+  if (n === 'delivered' || n === 'packagesdelivered' || n === 'deliveredpackages' || n === 'deliveries') return 'delivered';
+  if (n.startsWith('dcr') || n.startsWith('deliverycompletion')) return 'dcr';
+  if (n.startsWith('dsc') || n.includes('deliverysuccess')) return 'dsc_dpmo';
+  if (n.startsWith('lor') || n.includes('lostonroad')) return 'lor_dpmo';
+  if (n.startsWith('pod') || n.includes('photoondelivery')) return 'pod';
+  if (n.startsWith('cdf') || n.includes('customerdeliveryfeedback')) return 'cdf_dpmo';
+  if (n.startsWith('cc') || n.includes('contactcompliance')) return 'cc';
+  if (n === 'ce' || n.startsWith('cedpmo') || n.includes('customerescalation')) return 'ce';
+  if (n.startsWith('psb') || n.includes('pickupsuccess')) return 'psb';
+  return null;
+}
 export function parsePaste(text: string): Raw[] {
-  const num = (v: string | undefined, pct: boolean) => {
+  const pct = new Set<Col>(['dcr', 'pod', 'cc']);
+  const num = (v: string | undefined, isPct: boolean) => {
     const t = String(v ?? '').trim();
     if (!t || t === '-' || t === '—') return 0;
     const hasPct = t.includes('%');
     const n = parseFloat(t.replace(/[%,\s]/g, ''));
     if (!Number.isFinite(n)) return 0;
-    return pct && !hasPct && n <= 1 && n > 0 ? Math.round(n * 10000) / 100 : n;
+    return isPct && !hasPct && n <= 1 && n > 0 ? Math.round(n * 10000) / 100 : n;
   };
   const out: Raw[] = [];
   const seen = new Set<string>();
+  let map: Col[] | null = null; // header-based column map (index -> column)
   for (const line of text.split(/\r?\n/)) {
     const c = line.split(/\t| {2,}/).map(x => x.trim());
+    const cols = c.map(colOf);
+    if (cols.includes('tid') && cols.filter(Boolean).length >= 5) { map = cols as Col[]; continue; }
     const i = c.findIndex(x => /^A[A-Z0-9]{9,}$/.test(x));
     if (i < 0) continue;
     const id = c[i];
     if (seen.has(id)) continue;
     seen.add(id);
-    const v = c.slice(i + 1);
-    out.push({ transporter_id: id, delivered: num(v[0], false), dcr: num(v[1], true), dsc_dpmo: num(v[2], false), lor_dpmo: num(v[3], false), pod: num(v[4], true), cc: num(v[5], true), ce: num(v[6], false), cdf_dpmo: num(v[7], false), psb: num(v[8], false) });
+    const row: Raw = { transporter_id: id, delivered: 0, dcr: 0, dsc_dpmo: 0, lor_dpmo: 0, pod: 0, cc: 0, ce: 0, cdf_dpmo: 0, psb: 0 };
+    if (map) { map.forEach((col, j) => { if (col && col !== 'tid') row[col] = num(c[j], pct.has(col)); }); }
+    else { const v = c.slice(i + 1); ORDER.forEach((col, j) => { row[col] = num(v[j], pct.has(col)); }); }
+    out.push(row);
   }
   return out;
 }
