@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULTS, bandOf, KEYS, META, mergeSettings, parsePaste, problems, score, type Key, type Raw, type Settings } from '../lib/scorecard';
+import { DEFAULTS, KEYS, META, mergeSettings, parsePaste, problems, score, type Key, type Raw, type Settings } from '../lib/scorecard';
 
 type Row = Raw & { year: number; week: number };
 type Hub = { driver_name: string; nickname: string | null; transporter_id: string | null };
@@ -13,7 +13,7 @@ const box: React.CSSProperties = { background: '#ffffff0d', border: '1px solid #
 const inp: React.CSSProperties = { background: '#0b1220', border: '1px solid #ffffff24', color: '#e2e8f0', borderRadius: 8, padding: '6px 8px', fontSize: 13, width: 86 };
 const btn = (on = false, danger = false): React.CSSProperties => ({ border: '1px solid ' + (danger ? '#f8717166' : '#ffffff24'), background: on ? '#ffffff1f' : 'transparent', color: danger ? '#fca5a5' : on ? '#fff' : '#cbd5e1', padding: '7px 13px', borderRadius: 8, cursor: 'pointer', fontSize: 13 });
 const th: React.CSSProperties = { textAlign: 'left', padding: '10px 12px', fontSize: 12, color: '#94a3b8', fontWeight: 600, whiteSpace: 'nowrap' };
-const td: React.CSSProperties = { padding: '8px 12px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
+const td: React.CSSProperties = { padding: '4px 12px', fontSize: 13, color: '#e2e8f0', whiteSpace: 'nowrap' };
 const pill = (band: string) => <span style={{ background: (BAND[band] || '#94a3b8') + '26', color: BAND[band] || '#94a3b8', border: '1px solid ' + (BAND[band] || '#94a3b8') + '55', borderRadius: 999, padding: '2px 9px', fontSize: 12 }}>{band}</span>;
 const fmt = (n: number | null, d = 0) => (n === null ? '–' : n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const n = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - n); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return { year: t.getUTCFullYear(), week: Math.ceil(((+t - +y0) / 86400000 + 1) / 7) }; };
@@ -27,6 +27,9 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
   const [sel, setSel] = useState('');
   const [open, setOpen] = useState('');
   const [showOld, setShowOld] = useState(false);
+  const [q, setQ] = useState('');
+  const [rankF, setRankF] = useState('');
+  const [hideLow, setHideLow] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [add, setAdd] = useState(false);
@@ -66,13 +69,18 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
   const cur = useMemo(() => scored.filter(x => String(x.r.year * 100 + x.r.week) === sel).sort((a, b) => b.s.total - a.s.total), [scored, sel]);
   const counts = useMemo(() => { const c: Record<string, number> = {}; for (const x of cur) c[x.s.band] = (c[x.s.band] || 0) + 1; return c; }, [cur]);
 
-  const summary = useMemo(() => {
-    if (!cur.length) return null;
-    const avg = cur.reduce((a, x) => a + x.s.total, 0) / cur.length;
-    const focus = KEYS.map(k => { const v = cur.map(x => x.s.parts[k]).filter((p): p is number => p !== null); return { k, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : 100, weak: v.filter(p => p < 75).length }; }).sort((a, b) => a.avg - b.avg).slice(0, 2);
-    return { avg, focus };
-  }, [cur]);
-  const initials = (n: string) => n.split(/\s+/).filter(Boolean).filter((_, i, a) => i === 0 || i === a.length - 1).map(w => w[0]?.toUpperCase()).join('');
+  const shown = useMemo(() => cur.map((x, i) => ({ x, place: i + 1 })).filter(({ x }) => (!rankF || x.s.band === rankF) && (!hideLow || x.r.delivered >= LOW_VOLUME) && (!q.trim() || nameOf(x.r.transporter_id).toLowerCase().includes(q.trim().toLowerCase()))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cur, rankF, hideLow, q, byTid]);
+  function download() {
+    const head = ['Place', 'Driver', 'Transporter ID', 'Rank', 'Score', 'Delivered', ...KEYS.map(k => META[k].short)];
+    const body = shown.map(({ x, place }) => [place, nameOf(x.r.transporter_id), x.r.transporter_id, x.s.band, x.s.total.toFixed(2), x.r.delivered, ...KEYS.map(k => { const v = (x.r as unknown as Record<string, number | null>)[META[k].col]; return v === null ? '' : v; })]);
+    const csv = [head, ...body].map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
+    const el = document.createElement('a');
+    el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    el.download = 'scorecard-week-' + (+sel % 100) + '-' + Math.floor(+sel / 100) + '.csv';
+    el.click(); URL.revokeObjectURL(el.href);
+  }
 
   async function save() {
     const rowsIn = parsePaste(paste);
@@ -154,7 +162,6 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
           {!weeks.length && <option value="">No weeks yet</option>}
           {weeks.map(w => <option key={w} value={w}>{wkLabel(w)}</option>)}
         </select>
-        {Object.keys(BAND).map(b => counts[b] ? <span key={b} style={{ fontSize: 13, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: BAND[b] }} />{b} <b style={{ color: '#fff' }}>{counts[b]}</b></span> : null)}
         <span style={{ flex: 1 }} />
         <label style={{ fontSize: 13, color: '#94a3b8', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showOld} onChange={e => setShowOld(e.target.checked)} />Also show the old sheet score</label>
         <button style={btn(add)} onClick={() => setAdd(!add)}>+ Add a week</button>
@@ -173,50 +180,45 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
           <span style={{ color: '#94a3b8', fontSize: 13 }}>{paste.trim() ? parsePaste(paste).length + ' drivers found' : 'Saving a week that already exists replaces it.'}</span>
         </div>
       </div>}
-      <style>{`.sc-row{transition:background .12s}.sc-row:hover{background:#ffffff0b}`}</style>
-      {summary && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12, marginBottom: 14 }}>
-        <div style={{ ...box, padding: '14px 16px' }}>
-          <div style={{ fontSize: 12, color: '#94a3b8' }}>Average score</div>
-          <div style={{ fontSize: 30, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>{fmt(summary.avg, 1)}</div>
-          <div style={{ fontSize: 12, color: '#94a3b8' }}>{cur.length} drivers · {bandOf(summary.avg, settings.bands)}</div>
-        </div>
-        <div style={{ ...box, padding: '14px 16px', gridColumn: 'span 2', minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Rank mix</div>
-          <div style={{ display: 'flex', height: 12, borderRadius: 99, overflow: 'hidden', background: '#ffffff14' }}>
-            {Object.keys(BAND).map(b => counts[b] ? <div key={b} title={b + ' ' + counts[b]} style={{ width: (100 * counts[b] / cur.length) + '%', background: BAND[b] }} /> : null)}
-          </div>
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10 }}>
-            {Object.keys(BAND).map(b => counts[b] ? <span key={b} style={{ fontSize: 13, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: BAND[b] }} />{b} <b style={{ color: '#fff' }}>{counts[b]}</b></span> : null)}
-          </div>
-        </div>
-        <div style={{ ...box, padding: '14px 16px' }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>Focus areas</div>
-          {summary.focus.map(f => <div key={f.k} style={{ fontSize: 13, color: '#e2e8f0', display: 'flex', justifyContent: 'space-between', gap: 10, padding: '2px 0' }}><span>{META[f.k].label.replace(/ \(DPMO\)/, '')}</span><span style={{ color: '#f87171' }}>{f.weak} weak</span></div>)}
-        </div>
-      </div>}
-      <div style={{ ...box, overflowX: 'auto' }}>
+      <style>{`.sc-row:hover{background:#ffffff08}.sc-wrap thead th{position:sticky;top:0;z-index:1;background:#111a2e}`}</style>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10, marginBottom: 10 }}>
+        {Object.keys(BAND).map(b => <button key={b} onClick={() => setRankF(rankF === b ? '' : b)} style={{ textAlign: 'left', cursor: 'pointer', background: rankF === b ? BAND[b] + '1f' : '#172036', border: '1px solid ' + (rankF === b ? BAND[b] + '88' : '#ffffff10'), borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ fontSize: 22, fontWeight: 700, color: counts[b] ? BAND[b] : '#475569', lineHeight: 1.1 }}>{counts[b] || 0}</div>
+          <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>{b}</div>
+        </button>)}
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search driver…" style={{ ...inp, width: 240, padding: '7px 10px' }} />
+        <select value={rankF} onChange={e => setRankF(e.target.value)} style={{ ...inp, width: 140, padding: '7px 8px' }}>
+          <option value="">All ranks</option>
+          {Object.keys(BAND).map(b => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <button style={btn(hideLow)} onClick={() => setHideLow(!hideLow)}>Hide low volume</button>
+        <button style={btn()} onClick={download} disabled={!shown.length} title="Download this list as a CSV file">Download</button>
+        <span style={{ color: '#64748b', fontSize: 12 }}>{cur.length ? 'Showing ' + shown.length + ' of ' + cur.length + ' · average ' + fmt(cur.reduce((a, y) => a + y.s.total, 0) / cur.length, 1) : ''}</span>
+      </div>
+      <div className="sc-wrap" style={{ background: '#111a2e', border: '1px solid #ffffff12', borderRadius: 12, overflow: 'auto', maxHeight: '72vh' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr style={{ background: '#ffffff0a' }}>
-            <th style={{ ...th, width: 36 }}>#</th><th style={th}>Driver</th><th style={th}>Rank</th><th style={{ ...th, minWidth: 120 }}>Score</th>{showOld && <th style={th}>Old sheet</th>}<th style={{ ...th, textAlign: 'right' }}>Delivered</th>
-            {KEYS.map(k => <th key={k} style={{ ...th, textAlign: 'right' }} title={META[k].label}>{META[k].short}{META[k].unit === '%' ? ' %' : ''}</th>)}
+          <thead><tr>
+            <th style={{ ...th, width: 34 }}>#</th><th style={{ ...th, minWidth: 230, maxWidth: 260 }}>Driver</th><th style={th}>Rank</th><th style={{ ...th, textAlign: 'right' }}>Score ↓</th>{showOld && <th style={{ ...th, textAlign: 'right' }}>Old sheet</th>}<th style={{ ...th, textAlign: 'right' }}>Delivered</th>
+            {KEYS.map(k => <th key={k} style={{ ...th, textAlign: 'right', width: 64 }} title={META[k].label}>{k === 'lor' ? 'LoR' : META[k].short}</th>)}
           </tr></thead>
           <tbody>
-            {cur.map((x, i) => {
+            {shown.map(({ x, place }) => {
               const low = x.r.delivered < LOW_VOLUME;
-              const place = String(i + 1);
               const colour = BAND[x.s.band] || '#94a3b8';
-              const cell = (k: Key, text: string) => { const p = x.s.parts[k]; const c = p === null ? '#64748b' : p >= 90 ? '#cbd5e1' : p >= 75 ? '#fbbf24' : '#f87171'; return <td key={k} style={{ ...td, textAlign: 'right' }}><span style={{ color: c, background: p !== null && p < 90 ? c + '1c' : 'transparent', borderRadius: 6, padding: '2px 7px', fontVariantNumeric: 'tabular-nums' }}>{text}</span></td>; };
+              const cell = (k: Key, v: number | null, d: number) => { const p = x.s.parts[k]; const c = v === null ? '#64748b' : p !== null && p < 75 ? '#f87171' : p !== null && p < 90 ? '#fbbf24' : v === 0 ? '#64748b' : '#e2e8f0'; return <td key={k} style={{ ...td, textAlign: 'right', color: c, fontVariantNumeric: 'tabular-nums' }}>{v === null ? '—' : fmt(v, d)}</td>; };
               return <Fragment key={x.r.transporter_id}>
-                <tr className="sc-row" onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff0d', cursor: 'pointer' }}>
-                  <td style={{ ...td, color: i < 3 ? colour : '#64748b', fontWeight: i < 3 ? 700 : 400 }}>{place}</td>
-                  <td style={{ ...td, fontWeight: 500 }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><span style={{ width: 28, height: 28, borderRadius: 99, border: '1.5px solid ' + colour + '99', background: colour + '1a', color: colour, fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{initials(nameOf(x.r.transporter_id))}</span><span>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 12, fontWeight: 400 }}> · not in hub</span>}{low && <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 400 }}> · low volume</span>}</span></span></td>
-                  <td style={td}><span style={{ color: colour, display: 'inline-flex', alignItems: 'center', gap: 7 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: colour }} />{x.s.band}</span></td>
-                  <td style={td}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><b style={{ minWidth: 46, fontVariantNumeric: 'tabular-nums' }}>{fmt(x.s.total, 2)}</b><div style={{ flex: 1, height: 4, background: '#ffffff14', borderRadius: 99, minWidth: 50 }}><div style={{ width: Math.max(0, Math.min(100, x.s.total)) + '%', height: '100%', background: colour, borderRadius: 99 }} /></div></div></td>
-                  {showOld && <td style={{ ...td, color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#64748b' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({x.s.oldBand})</span>}</td>}
-                  <td style={{ ...td, textAlign: 'right', color: '#94a3b8' }}>{fmt(x.r.delivered)}</td>
-                  {cell('dcr', fmt(x.r.dcr, 2))}{cell('dsc', fmt(x.r.dsc_dpmo))}{cell('pod', fmt(x.r.pod, 2))}{cell('cc', fmt(x.r.cc, 2))}{cell('ce', fmt(x.r.ce))}{cell('cdf', fmt(x.r.cdf_dpmo))}{cell('lor', fmt(x.r.lor_dpmo))}{cell('psb', fmt(x.r.psb))}
+                <tr className="sc-row" onClick={() => setOpen(open === x.r.transporter_id ? '' : x.r.transporter_id)} style={{ borderTop: '1px solid #ffffff0a', cursor: 'pointer', height: 40 }}>
+                  <td style={{ ...td, color: '#64748b' }}>{place}</td>
+                  <td style={{ ...td, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>{nameOf(x.r.transporter_id)}{!byTid.has(x.r.transporter_id.toLowerCase()) && <span style={{ color: '#fbbf24', fontSize: 11 }}> · not in hub</span>}{low && <div style={{ color: '#64748b', fontSize: 11, lineHeight: 1.1 }}>Low volume</div>}</td>
+                  <td style={{ ...td, color: colour, fontWeight: 600 }} title={x.s.band}>{SHORT[x.s.band] || x.s.band}</td>
+                  <td style={{ ...td, textAlign: 'right', color: colour, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(x.s.total, 2)}</td>
+                  {showOld && <td style={{ ...td, textAlign: 'right', color: Math.abs(x.s.oldTotal - x.s.total) >= 0.005 ? '#fbbf24' : '#64748b' }}>{fmt(x.s.oldTotal, 2)} {x.s.oldBand !== x.s.band && <span style={{ fontSize: 12 }}>({SHORT[x.s.oldBand] || x.s.oldBand})</span>}</td>}
+                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmt(x.r.delivered)}</td>
+                  {cell('dcr', x.r.dcr, 2)}{cell('dsc', x.r.dsc_dpmo, 0)}{cell('pod', x.r.pod, 2)}{cell('cc', x.r.cc, 2)}{cell('ce', x.r.ce, 0)}{cell('cdf', x.r.cdf_dpmo, 0)}{cell('lor', x.r.lor_dpmo, 0)}{cell('psb', x.r.psb, 0)}
                 </tr>
-                {open === x.r.transporter_id && <tr style={{ background: '#ffffff08' }}><td />
+                {open === x.r.transporter_id && <tr style={{ background: '#ffffff06' }}><td />
                   <td colSpan={showOld ? 13 : 12} style={{ ...td, padding: '10px 10px 14px' }}>
                     <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
                       {KEYS.map(k => <div key={k} title={META[k].label}><div style={{ fontSize: 12, color: '#94a3b8' }}>{META[k].short} · {Math.round(settings.weights[k] * 100)}%</div><div>{x.s.parts[k] === null ? <span style={{ color: '#94a3b8' }}>no data (left out)</span> : <>{fmt(x.s.parts[k], 1)} <span style={{ color: '#94a3b8', fontSize: 12 }}>→ {fmt((x.s.parts[k] as number) * settings.weights[k], 2)} pts</span></>}</div></div>)}
@@ -224,7 +226,7 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
                   </td></tr>}
               </Fragment>;
             })}
-            {!cur.length && <tr><td colSpan={13} style={{ ...td, color: '#94a3b8', padding: 24 }}>{weeks.length ? 'Pick a week above.' : 'No scorecards yet. Use “+ Add a week” and upload the scorecard.'}</td></tr>}
+            {!shown.length && <tr><td colSpan={13} style={{ ...td, color: '#94a3b8', padding: 24 }}>{!weeks.length ? 'No scorecards yet. Use “+ Add a week” and upload the scorecard.' : cur.length ? 'No drivers match.' : 'Pick a week above.'}</td></tr>}
           </tbody>
         </table>
       </div>
