@@ -6,6 +6,8 @@ import FleetManagement from "./FleetManagement";
 import Rota from "./Rota";
 import DriverStatus from "./DriverStatus";
 import Scorecard from "./Scorecard";
+import WeeklyOverview from "./WeeklyOverview";
+import CapacityPlanning from "./CapacityPlanning";
 import DailyOperations from "./DailyOperations";
 import AlertSettings from "./AlertSettings";
 import Availability from "./Availability";
@@ -927,15 +929,15 @@ export default function Dashboard({
   const cqMetricsReady = cqReady && !loading && !error && from === cqDate && to === cqDate;
   const cqLastSync = cqChecks.map(r => text(r.synced_at)).filter(Boolean).sort().pop();
 
-  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "scorecard" || tab === "netradyne-flags" || tab === "alert-settings" || tab === "availability";
+  const opsTab = tab === "rota" || tab === "operations" || tab === "fleet" || tab === "drivers" || tab === "scorecard" || tab === "netradyne-flags" || tab === "alert-settings" || tab === "availability" || tab === "weekly" || tab === "capacity";
   const ALERT_TREE: { key: string; label: string; icon: ReactNode; children: string[][] }[] = [
     { key: "netradyne", label: "Netradyne", icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></>, children: [["n:_switch", "Alerts On / Off", "⚙️"], ["n:Speeding Alert", "Speeding Alert", "🚨"], ["n:Traffic Light Violation", "Traffic Light Violation", "🚦"], ["n:Sign Violation", "Sign Violation", "🛑"], ["n:Driver Distraction", "Driver Distraction", "📱"], ["n:Following Distance", "Following Distance", "🚗🚙"]] },
     { key: "rota", label: "Rota", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, children: [["r:message_template", "Request Message", "📅"], ["r:reminder_template", "Reminder Message", "🔔"]] },
     { key: "clearquote", label: "ClearQuote", icon: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="m9 14 2 2 4-4"/></>, children: [["c:daily", "Daily Check Alert", "📋"], ["c:complete", "All Vans Checked", "✅"]] },
   ];
   const navGroups: { key: string; label?: string; icon?: ReactNode; items: string[][] }[] = ([
-    { key: "top", items: [["overview", "Daily Overview"]] },
-    { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["operations", "Daily"], ["rota", "Rota"]] : [] },
+    { key: "top", items: [["overview", "Daily Overview"], ...(manager ? [["weekly", "Weekly Overview"]] : [])] },
+    { key: "operations", label: "Operations", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></>, items: manager ? [["operations", "Daily"], ["rota", "Rota"], ["capacity", "Capacity Planning"]] : [] },
     { key: "performance", label: "Performance", icon: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>, items: [...(manager ? [["scorecard", "Scorecard"], ["concessions", "Concessions"], ["netradyne-flags", "Netradyne"]] : []), ["daily", "Netradyne Alerts"]] },
     { key: "fleet", label: "Fleet", icon: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>, items: manager ? [["fleet", "Fleet Management"], ["clearquote", "ClearQuote Inspections"]] : [] },
     { key: "driver-management", label: "Driver Management", icon: <><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3"/></>, items: manager ? [["drivers", "Driver Status"], ["working-hours", "Working Hours"]] : [["assignments", "Driver Assignments"]] },
@@ -952,6 +954,8 @@ export default function Dashboard({
     fleet: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     rota: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2"/></>,
     operations: <><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h8"/></>,
+    weekly: <><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 14h3M14 14h3"/></>,
+    capacity: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
     overview: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
     clearquote: <><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></>,
     daily: <><path d="M3 5h12v13H3zM15 9h4l3 4v5h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
@@ -967,6 +971,8 @@ export default function Dashboard({
     "netradyne-flags": "Netradyne",
     fleet: "Fleet Management",
     rota: "Rota",
+    weekly: "Weekly Overview",
+    capacity: "Capacity Planning",
     operations: "Daily Operations",
     overview: "Daily Overview",
     vans: "Van event breakdown",
@@ -1218,6 +1224,8 @@ export default function Dashboard({
         {manager && tab === "working-hours" && <WorkingHours />}
         {manager && tab === "fleet" && <FleetManagement db={db} />}
         {manager && tab === "rota" && <Rota db={db} />}
+        {manager && tab === "weekly" && <WeeklyOverview db={db} onEdit={() => setTab("capacity")} />}
+        {manager && tab === "capacity" && <CapacityPlanning db={db} />}
         {manager && tab === "drivers" && <DriverStatus db={db} />}
         {manager && tab === "scorecard" && <Scorecard db={db} />}
         {manager && tab === "netradyne-flags" && <div className="panel"><div className="panel-head"><h2>Netradyne</h2></div><p className="empty">Coming soon: driver flagging from Netradyne.</p></div>}
