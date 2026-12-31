@@ -34,7 +34,7 @@ export default function Scorecard({ db }: { db: SupabaseClient }) {
   const [busy, setBusy] = useState(false);
   const [add, setAdd] = useState(false);
   const [paste, setPaste] = useState('');
-  const [wk, setWk] = useState(() => isoWeek(new Date(Date.now() - 7 * 86400000)));
+  const [wk, setWk] = useState(() => isoWeek(new Date(Date.now() - 6 * 86400000)));
 
   const load = useCallback(async () => {
     setBusy(true);
