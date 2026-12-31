@@ -1,10 +1,10 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {shiftDate,londonToday} from './Rota';
+import {shiftDate,londonToday,weekNumber} from './Rota';
 
 export const sundayOf=(s:string)=>shiftDate(s,-new Date(s+'T12:00:00Z').getUTCDay());
-export function weekNo(s:string){const y=new Date(shiftDate(s,3)+'T12:00:00Z').getUTCFullYear();const first=sundayOf(`${y}-01-04`);return 1+Math.round((Date.parse(s)-Date.parse(first))/604800000)}
+export const weekNo=(s:string)=>weekNumber(s);
 export const dayLabel=(d:string)=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',timeZone:'UTC'}).replace(/^(\w+) (\d+)$/,'$1 $2');
 export const rangeLabel=(start:string)=>{const f=(d:string)=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});return f(start)+' – '+new Date(shiftDate(start,6)+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})};
 

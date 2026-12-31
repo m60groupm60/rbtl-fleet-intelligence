@@ -4,7 +4,8 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 export const londonToday=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k)?.value).join('-')};
 export function shiftDate(s:string,n:number){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 function sunday(s:string){return shiftDate(s,-new Date(s+'T12:00:00Z').getUTCDay())}
-function weekNumber(s:string){const y=new Date(shiftDate(s,3)+'T12:00:00Z').getUTCFullYear();const first=sunday(`${y}-01-04`);return 1+Math.round((Date.parse(s)-Date.parse(first))/604800000)}
+// Amazon week numbers: weeks run Sunday to Saturday and are numbered like ISO weeks (so 27 Dec 2026 is Week 53 and 3 Jan 2027 is Week 1).
+export function weekNumber(s:string){const d=new Date(shiftDate(s,1)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+3);const j=new Date(Date.UTC(d.getUTCFullYear(),0,4,12));j.setUTCDate(j.getUTCDate()-((j.getUTCDay()+6)%7)+3);return 1+Math.round((d.getTime()-j.getTime())/604800000)}
 export default function Rota({db}:{db:SupabaseClient}){
  const [start,S]=useState(()=>sunday(londonToday())),[drivers,D]=useState<any[]>([]),[rows,R]=useState<any[]>([]),[error,E]=useState(''),[busy,B]=useState(false),[search,Q]=useState(''),[av,setAv]=useState<Record<string,boolean>>({});
  const days=Array.from({length:35},(_,i)=>shiftDate(start,i));
