@@ -13,17 +13,18 @@ const dow=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 export default function ClearQuoteWeekly({db}:{db:SupabaseClient}){
  const [start,setStart]=useState(()=>sundayOf(londonToday()));
  const [by,setBy]=useState<'vehicle'|'driver'>('vehicle'),[only,setOnly]=useState(false),[err,setErr]=useState(''),[loading,setLoading]=useState(true);
- const [cq,setCq]=useState<any[]>([]),[asg,setAsg]=useState<any[]>([]),[ovr,setOvr]=useState<any[]>([]);
+ const [cq,setCq]=useState<any[]>([]),[asg,setAsg]=useState<any[]>([]),[ovr,setOvr]=useState<any[]>([]),[dv,setDv]=useState<any[]>([]);
  const [sel,setSel]=useState<{id:string;date:string}|null>(null),[copied,setCopied]=useState('');
  const end=shiftDate(start,6),days=Array.from({length:7},(_,i)=>shiftDate(start,i)),today=londonToday();
  useEffect(()=>{let live=true;setLoading(true);setErr('');setSel(null);
   (async()=>{try{
-   const [r,a,o]=await Promise.all([fetch(`/api/clearquote?from=${start}&to=${end}`,{cache:'no-store'}).then(x=>x.json()),
+   const [r,a,o,v]=await Promise.all([fetch(`/api/clearquote?from=${start}&to=${end}`,{cache:'no-store'}).then(x=>x.json()),
     db.from('driver_assignments').select('registration,assignment_date,driver_name').gte('assignment_date',start).lte('assignment_date',end).limit(5000),
-    db.from('netradyne_driver_overrides').select('registration,assignment_date,driver_name').gte('assignment_date',start).lte('assignment_date',end).limit(5000)]);
+    db.from('netradyne_driver_overrides').select('registration,assignment_date,driver_name').gte('assignment_date',start).lte('assignment_date',end).limit(5000),
+    db.from('dvic_inspections').select('registration,inspection_date').gte('inspection_date',start).lte('inspection_date',end).limit(5000)]);
    if(!r.success)throw new Error(r.error||'Unable to load ClearQuote inspections');
-   if(a.error)throw a.error;if(o.error)throw o.error;
-   if(live){setCq(r.inspections||[]);setAsg(a.data||[]);setOvr(o.data||[])}
+   if(a.error)throw a.error;if(o.error)throw o.error;if(v.error)throw v.error;
+   if(live){setCq(r.inspections||[]);setAsg(a.data||[]);setOvr(o.data||[]);setDv(v.data||[])}
   }catch(e:any){if(live)setErr(String(e?.message||e))}finally{if(live)setLoading(false)}})();
   return()=>{live=false}},[db,start,end]);
 
@@ -40,8 +41,10 @@ export default function ClearQuoteWeekly({db}:{db:SupabaseClient}){
   };
   for(const a of asg){const k=key(a.registration);if(k&&!regs.has(k))regs.set(k,txt(a.registration).toUpperCase())}
   for(const c of checks){const k=key(c.registration);if(k&&!regs.has(k))regs.set(k,txt(c.registration).toUpperCase())}
+  for(const x of dv){const k=key(x.registration);if(k&&!regs.has(k))regs.set(k,txt(x.registration).toUpperCase())}
   for(const [k] of regs)for(const d of days){
-   const assigned=asg.some(x=>key(x.registration)===k&&txt(x.assignment_date)===d);
+   // required if the van is assigned that day, or an Amazon DVIC was done on it that day
+   const assigned=asg.some(x=>key(x.registration)===k&&txt(x.assignment_date)===d)||dv.some(x=>key(x.registration)===k&&txt(x.inspection_date)===d);
    const mine=checks.filter(c=>key(c.registration)===k&&txt(c.inspection_date)===d);
    const done=mine.filter(c=>txt(c.status).toUpperCase()==='COMPLETED');
    const latest=[...(done.length?done:mine)].sort((a,b)=>txt(b.submitted_at||b.inspection_time).localeCompare(txt(a.submitted_at||a.inspection_time)))[0];
@@ -50,7 +53,7 @@ export default function ClearQuoteWeekly({db}:{db:SupabaseClient}){
    cells.set(k+'|'+d,{cell,driver:driverOf(k,d),time:txt(latest?.inspection_time),newDamage:mine.some(c=>c.new_damage===true),existing:mine.some(c=>c.existing_damage===true),checklist:mine.some(c=>c.checklist_alert===true)});
   }
   return {regs,cells};
- },[cq,asg,ovr,days,today]);
+ },[cq,asg,ovr,dv,days,today]);
 
  // rows: either vehicles, or drivers (a driver's day is "out" if any van they had that day is outstanding)
  type Row={id:string;label:string;sub?:string;byDay:Record<string,{cell:Cell;regs:string[];info?:Info}>;req:number;done:number};
@@ -89,7 +92,7 @@ export default function ClearQuoteWeekly({db}:{db:SupabaseClient}){
   try{await navigator.clipboard.writeText(msg);setCopied('Reminder copied. Paste it into WhatsApp.')}catch{setCopied(msg)}
  }
  const sym:Record<Cell,string>={done:'✓',out:'✕',na:'–',future:'',nodata:'?'};
- const tip:Record<Cell,string>={done:'Completed',out:'Outstanding',na:'Not assigned',future:'Not yet',nodata:'No ClearQuote data synced for this day'};
+ const tip:Record<Cell,string>={done:'Completed',out:'Outstanding',na:'Not on the road',future:'Not yet',nodata:'No ClearQuote data synced for this day'};
  return <section className="cqw"><style>{`
  .cqw{display:grid;gap:14px;color:#e2e8f0}
  .cqw button,.cqw input{background:#1c2b40;border:1px solid #ffffff22;color:#e2e8f0;border-radius:8px;padding:7px 12px;font-size:13px;font-family:inherit;cursor:pointer}
@@ -120,7 +123,7 @@ export default function ClearQuoteWeekly({db}:{db:SupabaseClient}){
      <td className="pct" style={{color:p==null?'#64748b':p>=95?'#86efac':p>=80?'#fcd34d':'#fca5a5'}}>{p==null?'—':p+'%'}</td></tr>})}
    </tbody></table>
    {!loading&&!shown.length&&<div className="muted" style={{padding:'10px 0'}}>{only?'No outstanding checks this week.':'No assigned vehicles found for this week.'}</div>}
-   <div className="muted" style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}><span>✓ Completed</span><span>✕ Outstanding</span><span>– Not assigned</span><span>? No data synced that day</span><span>Future days are blank</span></div>
+   <div className="muted" style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}><span>✓ Completed</span><span>✕ Outstanding</span><span>– Not on the road (no assignment or DVIC)</span><span>? No data synced that day</span><span>Future days are blank</span></div>
   </div>
   {sel&&selCell&&<div className="panel2">
    <div className="bar"><strong>{selRow?.label}</strong><span className="muted">{new Date(sel.date+'T12:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</span><button style={{marginLeft:'auto'}} onClick={()=>setSel(null)}>Close</button></div>
