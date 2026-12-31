@@ -7,6 +7,7 @@ import Rota from "./Rota";
 import DriverStatus from "./DriverStatus";
 import Scorecard from "./Scorecard";
 import WeeklyOverview from "./WeeklyOverview";
+import ClearQuoteWeekly from "./ClearQuoteWeekly";
 import CapacityPlanning from "./CapacityPlanning";
 import DailyOperations from "./DailyOperations";
 import AlertSettings from "./AlertSettings";
@@ -68,6 +69,7 @@ export default function Dashboard({
   const [cqError, setCqError] = useState("");
   const [cqLoading, setCqLoading] = useState(true);
   const [cqOutstanding, setCqOutstanding] = useState(false);
+  const [cqView, setCqView] = useState<"daily" | "weekly">("daily");
   const [cqRefresh, setCqRefresh] = useState(0);
   const [cqLoadedDate, setCqLoadedDate] = useState("");
   const [overviewOutstanding, setOverviewOutstanding] = useState(false);
@@ -1293,6 +1295,10 @@ export default function Dashboard({
 
         {manager && tab === "clearquote" && (
           <>
+            <div style={{display:"flex",marginBottom:12}}>
+              {(["daily","weekly"] as const).map((v, i) => <button key={v} type="button" onClick={() => setCqView(v)} style={{padding:"7px 16px",border:"1px solid #ffffff30",background:cqView === v ? "#3b5b8a" : "#1c2b40",color:"#e2e8f0",fontSize:13,cursor:"pointer",borderRadius:i === 0 ? "8px 0 0 8px" : "0 8px 8px 0"}}>{v === "daily" ? "Daily" : "Weekly"}</button>)}
+            </div>
+            {cqView === "weekly" ? <ClearQuoteWeekly db={db} /> : <>
             <section className="filters">
               
               <label>Vehicle<select value={vehicle} onChange={e => setVehicle(e.target.value)}><option value="">All vehicles</option>{cqRegistrations.map(r => <option key={r}>{r}</option>)}</select></label>
@@ -1321,6 +1327,7 @@ export default function Dashboard({
               {!cqMetricsReady && <p className="empty">Waiting for successful inspection and assignment data.</p>}
               {cqMetricsReady && !cqReport.filter(r => !cqOutstanding || (r.assigned && !r.completed)).length && <p className="empty">No matching vehicles.</p>}
             </section>
+            </>}
           </>
         )}
 

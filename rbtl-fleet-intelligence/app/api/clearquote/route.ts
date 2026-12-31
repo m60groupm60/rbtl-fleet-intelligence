@@ -33,26 +33,24 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const date = request.nextUrl.searchParams.get("date");
-
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return NextResponse.json(
-        { error: "Invalid date" },
-        { status: 400 }
-      );
+    const valid = (d: string | null): d is string => {
+      if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+      const p = new Date(d + "T00:00:00Z");
+      return !isNaN(p.getTime()) && p.toISOString().slice(0, 10) === d;
+    };
+    const dateParam = request.nextUrl.searchParams.get("date");
+    const fromParam = request.nextUrl.searchParams.get("from");
+    const toParam = request.nextUrl.searchParams.get("to");
+    const isRange = !!(fromParam || toParam);
+    if (isRange) {
+      if (!valid(fromParam) || !valid(toParam) || toParam < fromParam ||
+        (Date.parse(toParam) - Date.parse(fromParam)) / 86400000 > 35) {
+        return NextResponse.json({ error: "Invalid date range" }, { status: 400 });
+      }
+    } else if (!valid(dateParam)) {
+      return NextResponse.json({ error: "Invalid date" }, { status: 400 });
     }
-
-    const parsed = new Date(date + "T00:00:00Z");
-
-    if (
-      isNaN(parsed.getTime()) ||
-      parsed.toISOString().slice(0, 10) !== date
-    ) {
-      return NextResponse.json(
-        { error: "Invalid date" },
-        { status: 400 }
-      );
-    }
+    const date = dateParam as string;
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -91,7 +89,8 @@ export async function GET(request: NextRequest) {
           submitted_at,
           synced_at
         `)
-        .eq("inspection_date", date)
+        .gte("inspection_date", isRange ? (fromParam as string) : date)
+        .lte("inspection_date", isRange ? (toParam as string) : date)
         .order("inspection_id")
         .range(offset, offset + pageSize - 1);
 
