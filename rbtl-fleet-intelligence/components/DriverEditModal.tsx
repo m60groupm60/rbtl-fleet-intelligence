@@ -5,10 +5,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export type Status = 'active' | 'inactive' | 'offboarded';
 export type Driver = {
   id: string; driver_name: string; nickname?: string | null; email: string | null; transporter_id: string | null; mobile_number: string | null;
-  notes: string | null; active: boolean; status?: string | null; deactivated_at?: string | null; deactivation_reason?: string | null; follow_amazon?: boolean | null;
+  notes: string | null; active: boolean; status?: string | null; deactivated_at?: string | null; deactivation_reason?: string | null; follow_amazon?: boolean | null; is_management?: boolean | null;
 };
 export const COLS = 'id,driver_name,email,transporter_id,mobile_number,notes,active';
-export const NEW_COLS = ',nickname,status,deactivated_at,deactivation_reason,follow_amazon';
+export const NEW_COLS = ',nickname,status,deactivated_at,deactivation_reason,follow_amazon,is_management';
 export function phone(raw: string) {
   let n = (raw || '').trim().replace(/[\s().-]/g, '');
   if (n.startsWith('00')) n = '+' + n.slice(2);
@@ -21,7 +21,7 @@ export const stOf = (d: Driver): Status => (d.active ? 'active' : d.status === '
 export const COLOR: Record<Status, string> = { active: '#4ade80', inactive: '#fbbf24', offboarded: '#f87171' };
 export const LABEL: Record<Status, string> = { active: 'Active', inactive: 'Inactive', offboarded: 'Offboarded' };
 const initials = (s: string) => s.trim().split(/\s+/).filter((_, i, a) => i === 0 || i === a.length - 1).map(t => t[0] || '').join('').toUpperCase();
-type Form = { driver_name: string; nickname: string; email: string; transporter_id: string; mobile_number: string; notes: string; status: Status; reason: string; follow: boolean };
+type Form = { driver_name: string; nickname: string; email: string; transporter_id: string; mobile_number: string; notes: string; status: Status; reason: string; follow: boolean; mgmt: boolean };
 
 // The one pop-up used to view, edit or add a driver (Driver Details and Amazon Roster both open it).
 export default function DriverEditModal({ db, rows, hasNew, driver, prefill, top, onClose, onSaved }: {
@@ -29,8 +29,8 @@ export default function DriverEditModal({ db, rows, hasNew, driver, prefill, top
   top?: ReactNode; onClose: () => void; onSaved: (msg: string) => void;
 }) {
   const [form, setForm] = useState<Form>(driver
-    ? { driver_name: driver.driver_name, nickname: driver.nickname || '', email: driver.email || '', transporter_id: driver.transporter_id || '', mobile_number: driver.mobile_number || '', notes: driver.notes || '', status: stOf(driver), reason: driver.deactivation_reason || '', follow: driver.follow_amazon !== false }
-    : { driver_name: prefill?.driver_name || '', nickname: '', email: prefill?.email || '', transporter_id: '', mobile_number: prefill?.mobile_number || '', notes: '', status: 'active', reason: '', follow: true });
+    ? { driver_name: driver.driver_name, nickname: driver.nickname || '', email: driver.email || '', transporter_id: driver.transporter_id || '', mobile_number: driver.mobile_number || '', notes: driver.notes || '', status: stOf(driver), reason: driver.deactivation_reason || '', follow: driver.follow_amazon !== false, mgmt: !!driver.is_management }
+    : { driver_name: prefill?.driver_name || '', nickname: '', email: prefill?.email || '', transporter_id: '', mobile_number: prefill?.mobile_number || '', notes: '', status: 'active', reason: '', follow: true, mgmt: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const id = driver?.id || 'new';
@@ -51,6 +51,7 @@ export default function DriverEditModal({ db, rows, hasNew, driver, prefill, top
       const payload: Record<string, unknown> = { driver_name: form.driver_name.trim(), email: form.email.trim() || null, transporter_id: tid || null, mobile_number: n || null, notes: form.notes.trim() || null, active: isActive };
       if (hasNew) {
         payload.follow_amazon = form.follow;
+        payload.is_management = form.mgmt;
         payload.nickname = form.nickname.trim() || null;
         payload.status = form.status;
         payload.deactivated_at = isActive ? null : (driver && !driver.active && driver.deactivated_at) || new Date().toISOString();
@@ -84,6 +85,7 @@ export default function DriverEditModal({ db, rows, hasNew, driver, prefill, top
           <label>Management notes<textarea rows={3} value={form.notes} onChange={set('notes')} /></label>
         </div>
         <div style={{ display: 'grid', gap: 10 }}>
+          {hasNew && <label className="r"><input type="checkbox" checked={form.mgmt} onChange={e => setForm(f => ({ ...f, mgmt: e.target.checked }))} /><span>Management<br /><span className="sub">Shown in a separate section at the top of the Rota and left out of driver numbers.</span></span></label>}
           <b style={{ fontSize: 14 }}>Hub status</b>
           {([['active', 'Available for rota and daily operations'], ['inactive', 'Temporarily unavailable'], ['offboarded', 'No longer working for RBTL']] as [Status, string][]).filter(([k]) => hasNew || k !== 'offboarded').map(([k, d]) => <label key={k} className="r">
             <input type="radio" name="status" checked={form.status === k} onChange={() => setForm(f => ({ ...f, status: k }))} /><span style={{ color: COLOR[k], minWidth: 84 }}>{LABEL[k]}</span><span className="sub">{d}</span>
