@@ -61,7 +61,7 @@ export default function DailyOperations({db}:{db:SupabaseClient}){
  }catch(e:any){E(e?.message||'Wave Plan import failed')}finally{B(false)}
  }
  if(!data||data.date!==date)return <section><input type="date" value={date} onChange={e=>{if(e.target.value){setImportMessage('');D(e.target.value)}}}/><p>{error||'Loading operations…'}</p><button onClick={()=>void load()}>Retry</button></section>;
- const rows=data.drivers.filter((p:any)=>!p.is_management&&(data.rota.some((r:any)=>r.driver_id===p.id&&r.status!=='OFF')||data.assign.some((r:any)=>r.driver_id===p.id))).map((p:any)=>{const a=data.assign.find((r:any)=>r.driver_id===p.id);return {...p,...a,driver_id:p.id,notes:a?.notes||''}});
+ const rows=data.drivers.filter((p:any)=>!p.is_management&&(data.rota.some((r:any)=>r.driver_id===p.id&&r.status!=='OFF')||data.assign.some((r:any)=>r.driver_id===p.id))).map((p:any)=>{const a=data.assign.find((r:any)=>r.driver_id===p.id);return {...p,...a,driver_id:p.id,notes:a?.notes||'',status:a?.status||'Pending'}});
  const cancelled=(r:any)=>['Driver cancelled','No confirmation'].includes(r.status)||data.rota.some((x:any)=>x.driver_id===r.driver_id&&x.status==='CX');
  const active=rows.filter((r:any)=>!cancelled(r)),confirmed=active.filter((r:any)=>r.status==='Confirmed').length,planned=Number(data.daily?.planned_routes||0);
  const assigned=new Set(active.map((r:any)=>r.registration).filter(Boolean));
