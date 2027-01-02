@@ -28,7 +28,7 @@ export function useCapacity(db:SupabaseClient,start:string){
   try{
    const end=shiftDate(start,6);
    const [dr,ro,fl,hi,rp,cp,cw,ch]=await Promise.all([
-    db.from('ops_drivers').select('id').eq('active',true).range(0,4999),
+    db.from('ops_drivers').select('id,is_management').eq('active',true).range(0,4999),
     db.from('ops_rota').select('driver_id,rota_date,status').gte('rota_date',start).lte('rota_date',end).range(0,9999),
     db.from('ops_fleet').select('registration,active'),
     db.from('ops_fleet_status_history').select('registration,effective_date,insured,vor,notes').order('effective_date',{ascending:false}),
@@ -37,7 +37,7 @@ export function useCapacity(db:SupabaseClient,start:string){
     db.from('capacity_week').select('*').eq('week_start',start).maybeSingle(),
     db.from('capacity_history').select('id,changed_at,plan_date,field,old_value,new_value').gte('plan_date',start).lte('plan_date',end).order('changed_at',{ascending:false}).limit(60)]);
    for(const r of [dr,ro,fl,hi,rp,cp,cw,ch])if(r.error)throw r.error;
-   const active=new Set((dr.data||[]).map((x:any)=>String(x.id)));
+   const active=new Set((dr.data||[]).filter((x:any)=>!x.is_management).map((x:any)=>String(x.id)));
    const fleet=(fl.data||[]).filter((f:any)=>f.active);
    const hist:any[]=hi.data||[];
    const at=(reg:string,date:string)=>hist.find(h=>h.registration===reg&&h.effective_date<=date);
